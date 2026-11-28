@@ -1,13 +1,16 @@
 """E2E админки Medusa v2 на стэнде: вход, guards, список товаров, список заказов.
 
-Зонды probe_admin1/2/3 (27.11.2026, headless Chromium 1440x900). Админка
+Зонды probe_admin1/2/3 (27.11.2026, headless Chromium 1440x900) и
+probe_admin_orders/cancel/menu/confirm (28.11.2026, для E2E-36). Админка
 ``medusa-admin`` (Next.js) живёт **на хосте API**, а не витрины: ``/app/*`` на
 ``test-api.tamir.rs`` отдают её, а на витрине ``test.tamir.rs/app`` — Next.js 404.
 Всё, что asserts ниже, — реальное поведение стенда; кандидаты в баги помечены
 «КАНДИДАТ В БАГИ» в докстрингах, дефекты не чиним и не закрепляем падающими
 тестами. Модерация отзывов (``/app/reviews``, заморожена TB-28), возвраты и
-выбор способа оплаты здесь не трогаются; сохранений/удалений нет — только
-навигация и чтение.
+выбор способа оплаты здесь не трогаются. Первые пять тестов — только навигация
+и чтение; E2E-36 выполняет единственную запись — отменяет **свой** заказ
+средствами UI (Medusa 2.13.6 заказы не удаляет, так что отменённый заказ
+остаётся в списке).
 
 Зафиксированные зондом факты:
 
@@ -44,17 +47,30 @@ from __future__ import annotations
 
 import os
 import re
+import time
+import uuid
 
 import allure
 import pytest
 from playwright.sync_api import TimeoutError as PlaywrightTimeoutError
 
 from qa.config import QaConfig
-from qa.medusa_store import MedusaStoreClient
+from qa.medusa_store import MedusaStoreClient, pick_buyable_variant
 
 pytestmark = [pytest.mark.e2e, pytest.mark.catalog]
 
 LOGIN_PATH = "/app/login"
+
+# Адрес гостевого заказа E2E-36 (тот же набор полей, что в API-сценариях
+# ``tests/api/test_checkout_scenarios.py``).
+ADMIN_ORDER_ADDRESS = {
+    "country_code": "rs",
+    "first_name": "QA",
+    "last_name": "Admin UI",
+    "address1": "Test 1",
+    "postal_code": "11070",
+    "city": "Beograd",
+}
 
 
 def _admin_url(config: QaConfig, path: str) -> str:
@@ -104,6 +120,65 @@ def _results_counts(page) -> tuple[int, int]:
     m = re.search(r"(\d+)\s+of\s+(\d+)\s+results", page.inner_text("body"))
     assert m is not None
     return int(m.group(1)), int(m.group(2))
+
+
+def _wait_until(page, probe, timeout_s: float = 20.0) -> bool:
+    """Ждёт, пока ``probe()`` станет истинным (приём ``qa.ui.Storefront.wait_until``).
+
+    Экраны админки доезжают асинхронно, а клик по Radix-меню иногда «не
+    попадает» с первого раза — поэтому проверяем признак, а не сам клик.
+    """
+    deadline = time.monotonic() + timeout_s
+    while time.monotonic() < deadline:
+        if probe():
+            return True
+        page.wait_for_timeout(400)
+    return False
+
+
+def _order_row(page, rows, display_id: str, email: str) -> int:
+    """Индекс единственной строки списка про наш заказ; иначе — честный провал.
+
+    Строка ищется по ``#<display_id>`` и почте прогона. Если таких строк ноль
+    или больше одной — тест падает, не трогая чужие заказы.
+    """
+    mine = []
+    for i in range(rows.count()):
+        text = rows.nth(i).inner_text()
+        if f"#{display_id}" in text and email in text:
+            mine.append(i)
+    assert len(mine) == 1, (
+        f"в списке админки {len(mine)} строк с #{display_id} и {email} — "
+        f"заказ найден неоднозначно, трогать отмену не будем"
+    )
+    return mine[0]
+
+
+def _cancel_menu_trigger(page):
+    """Триггер меню карточки заказа, в котором есть пункт ``Cancel``.
+
+    Замерено зондом (28.11.2026): кнопки шапки карточки — иконки без текста,
+    ``aria-label`` и ``data-testid`` (только ``aria-haspopup=menu``), поэтому
+    их перебирают и смотрят содержимое меню. У триггера заказа (x≈920, y≈91)
+    единственный пункт — ``Cancel``; у соседнего (y≈174) — ``Edit order``,
+    ``Create Return``, ``Create Exchange``, ``Create Claim``; у кнопки стора в
+    боковой панели (x≈1376) — ``Transfer ownership`` и адресные пункты.
+    """
+    for trigger in page.locator("button[aria-haspopup='menu']").all():
+        box = trigger.bounding_box() or {}
+        if not box or box.get("y", 9999) > 200 or box.get("x", 0) < 300:
+            continue
+        try:
+            trigger.click(timeout=8_000)
+        except PlaywrightTimeoutError:
+            continue
+        page.wait_for_timeout(600)
+        items = [t.strip() for t in page.locator("[role='menuitem']").all_inner_texts()]
+        if "Cancel" in items:
+            return trigger
+        page.keyboard.press("Escape")
+        page.wait_for_timeout(300)
+    return None
 
 
 @pytest.fixture(scope="session")
@@ -354,6 +429,142 @@ def test_admin_product_search_and_command_palette(admin_context, config: QaConfi
         combobox.fill("orders")
         page.keyboard.press("Escape")
         assert combobox.count() == 0 or not combobox.first.is_visible()
+        assert errors == []
+    finally:
+        page.close()
+
+
+@allure.story("Отмена заказа средствами UI админки")
+@allure.severity(allure.severity_level.CRITICAL)
+def test_e2e_36_cancel_order_through_admin_ui(admin_context, config: QaConfig,
+                                              api_client: MedusaStoreClient,
+                                              admin_client, run_tag: str, steps):
+    """E2E-36: один гостевой заказ → отменён мышкой в ``/app/orders`` → статус сверен.
+
+    Порядок такой же, как у оператора лавки: заказ заведён store API (один на
+    прогон, почта ``qa-e2e-adm-*@example.com``), найден в списке по
+    ``/app/orders?q=<display_id>``, открыт кликом по строке, отменён через
+    меню карточки и подтверждение, после чего отмена видна и в UI, и в
+    админ-API. Заказы, которых тест не заводил, не трогаются: строка ищется по
+    номеру и почте прогона, а карточка перед кликом сверяет ``h1`` ``#N``,
+    почту и ``order_id`` в URL.
+
+    Замерено зондом (28.11.2026):
+    * ``?q=<display_id>`` даёт ``1 of 1 results``, строка — ``#195 | Nov 28,
+      2026 | <email> | Novi Sad | Authorized | Not fulfilled | RSD 1.290 RSD``,
+      ссылка строки ведёт на ``/app/orders/order_…``;
+    * карточка активного заказа: ``h1`` ``#195``, в тексте ``Authorized`` (×2)
+      и ни одного ``Canceled``;
+    * меню заказа — единственный пункт ``Cancel``;
+    * диалог ``[role=dialog]``: «Are you sure? / You are about to cancel the
+      order #195. This action cannot be undone.» с кнопками ``Cancel`` (отмена
+      самого диалога) и ``Continue`` (подтверждение);
+    * после ``Continue`` карточка остаётся на своём URL, ``Canceled`` появляется
+      6 раз (бейджи заказа и платежа), список по ``?q=`` отдаёт в колонке
+      Payment ``Canceled``, админ-API даёт ``status = canceled``;
+    * отменённый заказ не удаляется (Medusa 2.13.6: ``DELETE /admin/orders`` —
+      404), повторная отмена ошибкой; на стэнде остаётся ещё один QA-заказ —
+      КАНДИДАТ В БАГИ уже отмечен в ``test_admin_orders_list_renders``.
+
+    Заказ заведён через ``run_checkout`` и доведён до конца, поэтому корзины
+    после теста не виснет; отмена только из UI — если админ-API не показал
+    ``canceled``, тест падает, а не «доотменяет» сам.
+    """
+    page = admin_context.new_page()
+    errors = _watch(page)
+    try:
+        steps("Заводим ровно один гостевой заказ", "store API: order_id + display_id")
+        _, variant = pick_buyable_variant(api_client.products(limit=30), min_stock=1)
+        email = f"qa-e2e-adm-{uuid.uuid4().hex[:6]}@example.com"
+        checkout = api_client.run_checkout(
+            variant=variant, quantity=1, run_tag=run_tag, email=email,
+            address=ADMIN_ORDER_ADDRESS,
+        )
+        order_id = checkout.order_id
+        display_id = str(checkout.display_id)
+        assert order_id and display_id, f"заказ без идентификаторов: {checkout.raw}"
+        allure.attach(
+            f"order_id={order_id}\ndisplay_id={display_id}\nemail={email}",
+            "заказ, который будет отменён",
+            allure.attachment_type.TEXT,
+        )
+        steps("Заказ пришёл не отменённым", "status != canceled до кликов")
+        before = admin_client.get_order(order_id) or {}
+        assert before.get("status") != "canceled", f"заказ уже отменён: {before.get('status')}"
+
+        steps("Ищем заказ в списке админки", f"/app/orders?q={display_id}")
+        page.goto(_admin_url(config, f"/app/orders?q={display_id}"),
+                  wait_until="domcontentloaded")
+        _table_heads(page)
+        _results_counts(page)
+        rows = _rows(page)
+        row_index = _order_row(page, rows, display_id, email)
+        before_cells = [c.strip() for c in
+                        rows.nth(row_index).locator("td").all_inner_texts()]
+        allure.attach(" | ".join(before_cells), "строка списка до отмены",
+                      allure.attachment_type.TEXT)
+        assert "Canceled" not in before_cells, before_cells
+
+        steps("Открываем карточку заказа кликом по строке", "h1 #N, почта и id в URL")
+        rows.nth(row_index).locator("a[href^='/app/orders/order_']").first.click()
+        # После клиентского перехода админка сначала рисует сайдбар (его `h1` —
+        # «Orders») и скелетон с «Order Total», а `h1` заказа `#N` доезжает на
+        # секунды позже (замерено зондом probe_admin_heading, 28.11.2026).
+        page.wait_for_function(
+            "(id) => Array.from(document.querySelectorAll('h1'))"
+            ".some((h) => h.innerText.trim() === `#${id}`)",
+            arg=display_id,
+            timeout=30_000,
+        )
+        body = page.inner_text("body")
+        assert email in body, f"карточка #{display_id} не про нашу почту"
+        assert order_id in page.url, f"в URL другой заказ: {page.url}"
+        assert "Canceled" not in body, "активный заказ уже рисует Canceled"
+
+        steps("Меню карточки: пункт Cancel", "Radix-меню с единственным пунктом")
+        assert _cancel_menu_trigger(page) is not None, (
+            "в шапке карточки нет меню с пунктом Cancel — путь отмены в UI пропал"
+        )
+        item = page.get_by_role("menuitem", name="Cancel", exact=True).first
+        item.wait_for(timeout=10_000)
+        item.click()
+
+        steps("Диалог подтверждения показывает наш заказ", "Are you sure / #N")
+        dialog = page.locator("[role='dialog'], [role='alertdialog']").first
+        dialog.wait_for(timeout=10_000)
+        dialog_text = dialog.inner_text()
+        allure.attach(dialog_text, "текст диалога", allure.attachment_type.TEXT)
+        assert f"#{display_id}" in dialog_text, dialog_text
+        assert "cancel the order" in dialog_text.lower(), dialog_text
+
+        steps("Подтверждаем отмену", "кнопка Continue (не Cancel внутри диалога)")
+        confirm = dialog.get_by_role("button", name="Continue")
+        assert confirm.count() == 1, f"в диалоге нет единой кнопки Continue: {dialog_text}"
+        confirm.click()
+        assert _wait_until(page, lambda: "Canceled" in page.inner_text("body")), (
+            "карточка заказа не показала Canceled после Continue"
+        )
+
+        steps("Список заказов тоже видит отмену", f"?q={display_id}: Payment = Canceled")
+        page.goto(_admin_url(config, f"/app/orders?q={display_id}"),
+                  wait_until="domcontentloaded")
+        _results_counts(page)
+        rows = _rows(page)
+        row_index = _order_row(page, rows, display_id, email)
+        after_cells = [c.strip() for c in
+                       rows.nth(row_index).locator("td").all_inner_texts()]
+        allure.attach(" | ".join(after_cells), "строка списка после отмены",
+                      allure.attachment_type.TEXT)
+        assert "Canceled" in after_cells, after_cells
+        assert "Authorized" not in after_cells, after_cells
+
+        steps("Отмена подтверждена админ-API", "status == canceled")
+        after = admin_client.get_order(order_id) or {}
+        assert after.get("status") == "canceled", (
+            f"UI отменил заказ, а админ-API даёт status={after.get('status')!r}: "
+            "отмену через API не доделываем — иначе проверяется не UI"
+        )
+
         assert errors == []
     finally:
         page.close()
