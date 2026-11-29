@@ -1,6 +1,6 @@
 """E2E-4. Лимит количества на карточке товара: степпер и ручной ввод не дают взять больше остатка
 
-Тест идёт по **живому стэнду** ``https://test.tamir.rs``. Берёт из API
+Тест идёт по **живому стенду** ``https://test.tamir.rs``. Берёт из API
 (``/store/products``) товар с остатком не меньше 3 и открывает его карточку.
 Степпер количества изначально показывает 1, «−» заблокирована, витрина сообщает
 «Na stanju». «+» увеличивает количество — несколько штук одного товара брать
@@ -37,9 +37,9 @@ _PRODUCT_FIELDS = (
 
 
 def _pick_in_stock(api_client: MedusaStoreClient, need: int) -> tuple[str, str, int] | None:
-    """Хэндл, заголовок и остаток товара стэнда с остатком не меньше ``need``.
+    """Хэндл, заголовок и остаток товара стенда с остатком не меньше ``need``.
 
-    Как в ``test_cart_quantity``: на стэнде почти у всех вариантов остаток 1,
+    Как в ``test_cart_quantity``: на стенде почти у всех вариантов остаток 1,
     поэтому берём товар с запасом — иначе конкурентный прогон обнулит остаток.
     """
     body = api_client._get(f"/store/products?limit=50&country_code=rs&fields={_PRODUCT_FIELDS}")
@@ -56,7 +56,7 @@ def _pick_in_stock(api_client: MedusaStoreClient, need: int) -> tuple[str, str, 
 
 @pytest.fixture(scope="module", autouse=True)
 def _cleanup_guest_carts(api_client: MedusaStoreClient):
-    """Удаляет содержимое корзин, оставшихся от прерванного теста, — не мусорить на стэнде."""
+    """Удаляет содержимое корзин, оставшихся от прерванного теста, — не мусорить на стенде."""
     yield
     for cart_id in _LEFTOVER_CARTS:
         try:
@@ -73,7 +73,7 @@ def test_pdp_quantity_capped_by_stock(page, steps, api_client: MedusaStoreClient
                "на карточке степпер количества со значением 1"):
         picked = _pick_in_stock(api_client, 3)
         if not picked:
-            pytest.skip("на стэнде нет товара с остатком >= 3 — лимит проверять не на чём")
+            pytest.skip("на стенде нет товара с остатком >= 3 — лимит проверять не на чём")
         handle, _title, stock = picked
         shop.goto_catalog()
         shop.open_product(f"/rs/products/{handle}")
@@ -123,6 +123,6 @@ def test_pdp_quantity_capped_by_stock(page, steps, api_client: MedusaStoreClient
 
     with steps("нажать «−»", "количество уменьшилось на одну штуку"):
         if available < 2:
-            pytest.skip("на стэнде осталась одна доступная штука — уменьшать нечего")
+            pytest.skip("на стенде осталась одна доступная штука — уменьшать нечего")
         minus.click()
         assert qty.input_value() == str(available - 1)

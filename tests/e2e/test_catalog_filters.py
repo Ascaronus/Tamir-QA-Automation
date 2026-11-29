@@ -1,6 +1,6 @@
 """E2E-5/E2E-6. Фильтры каталога: цвет и диапазон цены оставляют только подходящие товары
 
-Оба теста идут по **живому стэнду** ``https://test.tamir.rs`` и работают с
+Оба теста идут по **живому стенду** ``https://test.tamir.rs`` и работают с
 формой фильтров в боковой панели ``/rs/catalog`` (``GET``-форма: ``color``,
 ``min_price``, ``max_price``). Фильтр по цвету оставляет только товары выбранного
 цвета, фильтр по диапазону цены — только карточки с ценой внутри диапазона;
@@ -51,7 +51,7 @@ def test_catalog_color_filter(page, steps):
                 .map(i => i.value)"""
         )
         if "blue" not in values:
-            pytest.skip(f"в фильтрах стэнда нет цвета blue (есть: {values}) — проверять нечем")
+            pytest.skip(f"в фильтрах стенда нет цвета blue (есть: {values}) — проверять нечем")
         checkbox = page.locator(f'aside form {CATALOG_COLOR_INPUT}[value="blue"]').first
         checkbox.check()
         assert checkbox.is_checked()
@@ -84,7 +84,7 @@ def test_catalog_price_range_filter(page, steps):
         prices = sorted(price for _href, price in cards)
         low, high = int(prices[0]), int(prices[len(prices) // 2])
         if low >= high:
-            pytest.skip("на стэнде все цены одинаковые — диапазон для фильтра не построить")
+            pytest.skip("на стенде все цены одинаковые — диапазон для фильтра не построить")
 
     with steps(f"задан диапазон цены {low}–{high} и применён фильтр",
                "URL содержит min_price и max_price"):

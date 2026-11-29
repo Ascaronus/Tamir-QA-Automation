@@ -1,4 +1,4 @@
-"""Общие браузерные фикстуры e2e: тестовый аккаунт стэнда и **один вход на прогон**.
+"""Общие браузерные фикстуры e2e: тестовый аккаунт стенда и **один вход на прогон**.
 
 Стенд разрешает не больше 5 входов в час на связку email+IP, поэтому все
 залогиненные тесты делят один авторизованный контекст браузера (``logged_in_page``).
@@ -20,7 +20,7 @@ from qa.ui import Storefront
 
 @pytest.fixture(scope="session")
 def e2e_account() -> tuple[str, str]:
-    """Постоянный тестовый аккаунт стэнда из ``QA_WEB_EMAIL`` / ``QA_WEB_PASSWORD``."""
+    """Постоянный тестовый аккаунт стенда из ``QA_WEB_EMAIL`` / ``QA_WEB_PASSWORD``."""
     load_config()  # подтягивает .env в os.environ (в CI переменные задаёт раннер)
     email = (os.environ.get("QA_WEB_EMAIL") or "").strip()
     password = os.environ.get("QA_WEB_PASSWORD") or ""
@@ -34,7 +34,7 @@ def logged_in_page(browser, browser_context_args, base_url, e2e_account):
     """Страница браузера с уже выполненным входом тестового аккаунта.
 
     Вход — ровно один на прогон; контекст живёт до конца сессии pytest. Относительные
-    ``page.goto`` работают: ``browser_context_args`` несёт ``base_url`` стэнда и
+    ``page.goto`` работают: ``browser_context_args`` несёт ``base_url`` стенда и
     принятое cookie согласие ``tamir_consent_v1``.
     """
     email, password = e2e_account
