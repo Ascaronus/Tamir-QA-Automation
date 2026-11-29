@@ -212,12 +212,17 @@ jobs:
       # тесты понимают, доступен ли обход: без переменной они честно скипаются
       # (qa/http.py: captcha_bypass_token / with_captcha_bypass).
       QA_CAPTCHA_BYPASS_TOKEN: ${{ secrets.QA_CAPTCHA_BYPASS_TOKEN }}
-      # Лимиты стенда на registration/start (замеры 29.11.2026: не больше 11 успешных
-      # запросов на IP в час, дальше 429 TOO_MANY_REQUESTS без Retry-After) считаются
-      # по IP хоста, поэтому троттлер держит журнал в файле, а не в процессе.
+      # Лимиты стенда на registration/start — по коду собранной на стенде версии
+      # (backend/src/api/store/registration/start/route.ts и rateLimit в
+      # backend/src/utils/review-http.ts): кулдаун 60 с на адрес и окно
+      # registration-send-ip в 30 стартов на скользящий час. Счётчик ведётся по
+      # req.ip соединения с backend (trust proxy выключен, nginx проксирует с
+      # того же хоста), поэтому окно общее на весь стенд, а не на IP
+      # отправителя; троттлер держит журнал в файле, а не в процессе.
       # Путь фиксим явно: actions/checkout с clean: true стирал бы журнал в
-      # workspace, а TMPDIR раннера в логах не виден. Значения по умолчанию
-      # безопасны (100 с между стартами, 10/час), но их видно в конфиге прогона.
+      # workspace, а TMPDIR раннера в логах не виден. Квота 10/час — запас вниз от
+      # окна в 30: часть общего часа забирают соседние прогоны и ручные проверки, а
+      # один qa-e2e сжигает 8 стартов.
       QA_RATE_LEDGER: /tmp/tamir-qa-rate-limit.json
       QA_REG_START_MIN_INTERVAL: "100"
       QA_REG_STARTS_PER_HOUR: "10"
