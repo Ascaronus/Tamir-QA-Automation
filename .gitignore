@@ -8,6 +8,7 @@ env/
 allure-results*/
 allure-report/
 allure_history/
+.allure*/
 junit.xml
 
 # Python
