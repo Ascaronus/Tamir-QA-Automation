@@ -1,6 +1,6 @@
 """API-контракт поиска каталога: ``GET /store/products`` с параметром ``q``.
 
-Отдельной ручки поиска на стэнде нет: поиск витрины (``form.catalog-search``
+Отдельной ручки поиска на стенде нет: поиск витрины (``form.catalog-search``
 в шапке, см. ``tests/e2e/test_search.py``) идёт на ту же ``/store/products``,
 только с ``q`` в query-строке. Файл называется ``test_search_api.py``, а не
 ``test_search.py``: каталоги тестов идут без ``__init__.py``, и два одноимённых
@@ -8,7 +8,7 @@
 (``import file mismatch``) — падали бы оба прогона CI, и api, и e2e.
 
 Замерено запросами к ``test.tamir.rs`` (27.11.2026), гостем, только чтение.
-Каталог стэнда — 16 товаров, все заголовки сербские и латиницей
+Каталог стенда — 16 товаров, все заголовки сербские и латиницей
 («Crni polusezonski šešir», «Muška zimska kapa u plavoj boji»). Счётчики
 сверялись повторными прогонами: они стабильны.
 
@@ -32,7 +32,7 @@
 * ``color``/``min_price``/``tags`` Store API не понимает → 400 (это фильтры
   витрины); пересечение проверяется на ``handle`` и ``title``.
 
-Все факты — фактическое поведение стэнда, а не ожидаемое; отклонения помечены
+Все факты — фактическое поведение стенда, а не ожидаемое; отклонения помечены
 в докстрингах и собраны в отчёте.
 """
 
@@ -43,7 +43,7 @@ from qa.medusa_store import MedusaStoreClient
 pytestmark = [pytest.mark.api]
 
 BASELINE = 16
-"""Товаров в каталоге стэнда на 27.11.2026 (``/store/products`` без ``q``)."""
+"""Товаров в каталоге стенда на 27.11.2026 (``/store/products`` без ``q``)."""
 
 HANDLE = "crni-polusezonski-sesir"
 """Заголовок «Crni polusezonski šešir» — 9 товаров содержат подстроку ``šešir``."""
@@ -53,7 +53,7 @@ FIELDS = "id,title,handle"
 
 @pytest.fixture(scope="module")
 def region_id(api_client) -> str:
-    """Регион стэнда: ``/store/products`` без ``region_id`` ничего не отдаёт."""
+    """Регион стенда: ``/store/products`` без ``region_id`` ничего не отдаёт."""
     return api_client.first_region()["id"]
 
 
@@ -140,9 +140,10 @@ def test_search_is_substring_and_case_insensitive(api_client: MedusaStoreClient,
 
 
 def test_diacritics_and_overlong_query_find_nothing(api_client: MedusaStoreClient, region_id: str, steps):
-    """Фиксирует фактическое поведение; кандидат в баги.
+    """Диакритика и лишние буквы: ``šešir`` находит 9, ``sesir`` — ноль.
 
-    ``šešir`` находит 9 товаров, но ``sesir`` без чеканки — ноль, ``žešir`` —
+    Кандидат в баги. ``šešir`` находит 9 товаров, но ``sesir`` без чеканки —
+    ноль, ``žešir`` —
     ноль, ``šešir`` + 40 букв — ноль, заголовок с пробелами по краям — ноль.
     Поиск сравнивает строки побуквенно: ни игнорировать диакритику, ни искать
     по словам он не умеет. Покупателю, который печатает ``sesir`` (так же
@@ -186,9 +187,10 @@ def test_overlong_query_is_not_truncated_or_rejected(api_client: MedusaStoreClie
 
 
 def test_blank_and_punctuation_queries(api_client: MedusaStoreClient, region_id: str, steps):
-    """Фиксирует фактическое поведение; кандидат в баги.
+    """Пробел и пунктуация в ``q``: ``q=" "`` отдаёт весь каталог, ``"  "`` — ноль.
 
-    Пробельные и символьные запросы ведут себя некак: ``q=" "`` (один пробел)
+    Кандидат в баги. Пробельные и символьные запросы ведут себя некак:
+    ``q=" "`` (один пробел)
     возвращает **весь каталог**, а ``q="  "`` — пусто; ``q="."``, ``q="_"`` и
     ``q="%"`` тоже отдают весь каталог; ``q="-"`` — 6 товаров, в заголовках
     которых дефиса нет (исключения — ``Tamnoplava kapa-balaklava``). ``q="*"``
@@ -217,9 +219,9 @@ def test_blank_and_punctuation_queries(api_client: MedusaStoreClient, region_id:
 
 
 def test_wildcards_in_query_are_not_escaped(api_client: MedusaStoreClient, region_id: str, steps):
-    """Фиксирует фактическое поведение; кандидат в баги.
+    """``%`` и ``_`` в ``q`` работают как SQL-маски, а не как символы запроса.
 
-    ``%`` и ``_`` в ``q`` работают как SQL-маски, а не как символы запроса:
+    Кандидат в баги. ``%`` и ``_`` в ``q`` ведут себя как маски:
     ``q="%"`` и ``q="_"`` отдают весь каталог, ``q="šešir%"`` — те же 9
     товаров, что и ``šešir``. Значит ``q`` попадает в запрос как есть.
     """
@@ -236,9 +238,10 @@ def test_wildcards_in_query_are_not_escaped(api_client: MedusaStoreClient, regio
 
 
 def test_cyrillic_query_is_not_an_error(api_client: MedusaStoreClient, region_id: str, steps):
-    """Фиксирует фактическое поведение; кандидат в баги.
+    """Кириллица в ``q`` не ошибка: ``q=кепа`` даёт 200 с пустой выдачей.
 
-    Заголовки стэнда сербские и записаны латиницей, транслитерации в поиске
+    Кандидат в баги. Заголовки стенда сербские и записаны латиницей,
+    транслитерации в поиске
     нет: ``q=мушкарац``/``q=кепа``/``q=шешир`` и смесь латиницы с кириллицей
     дают 200 с пустой выдачей, тогда как латиница находит (``muška`` → 8,
     ``kapa`` → 10). Без чеканки не находится и латиница: ``muskarac`` → 0.
@@ -263,11 +266,11 @@ def test_cyrillic_query_is_not_an_error(api_client: MedusaStoreClient, region_id
 
 
 def test_romanian_queries_are_not_an_error(api_client: MedusaStoreClient, region_id: str, steps):
-    """Фиксирует фактическое поведение; кандидат в баги.
+    """Румынские слова и ``ș`` вместо ``š`` в ``q``: 200 и пустая выдача.
 
-    Румынские слова и румынская диакритика (``cămașă``, ``pantaloni``,
+    Кандидат в баги. Румынские слова и румынская диакритика (``cămașă``, ``pantaloni``,
     ``căciulă``, ``šeșir`` — румынское ``ș`` вместо сербского ``š``) не находят
-    ничего: ``ș`` не приравнивается к ``š``. Каталог стэнда сербский, поэтому
+    ничего: ``ș`` не приравнивается к ``š``. Каталог стенда сербский, поэтому
     счётчик честно пустой; ошибки нет.
     """
     for q in ("cămașă", "pantaloni", "căciulă", "šeșir"):
@@ -399,10 +402,11 @@ def test_count_agrees_with_page_for_every_useful_query(api_client: MedusaStoreCl
 
 
 def test_invalid_numeric_and_sort_parameters(api_client: MedusaStoreClient, region_id: str, steps):
-    """Фиксирует фактическое поведение; кандидат в баги.
+    """``limit=-1`` и ``order=x`` валятся в 500, ``limit=abc`` — честный 400.
 
-    ``limit=abc`` → 400 с внятным сообщением, а ``limit=-1`` и ``order=x`` →
-    **500** ``An unknown error occurred``. Так что 5xx на стэнде всё-таки
+    Кандидат в баги. ``limit=abc`` → 400 с внятным сообщением, а ``limit=-1``
+    и ``order=x`` →
+    **500** ``An unknown error occurred``. Так что 5xx на стенде всё-таки
     бывают, но не от ``q``, а от некорректной пагинации и сортировки: сам ``q``
     их не провоцирует (см. остальные проверки файла).
     """

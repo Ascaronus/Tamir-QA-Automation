@@ -80,7 +80,6 @@ def _click_language(shop: Storefront, code: str) -> None:
     pytest.fail(f"среди {LANGUAGE_BUTTONS} (всего {buttons.count()}) нет кнопки {code!r}: {texts}")
 
 
-@allure.story("Переключатель языка sr/en")
 @allure.severity(allure.severity_level.NORMAL)
 def test_language_switch_round_trip_sr_en_sr(page, steps):
     """Гость меняет sr -> en -> sr: адрес, cookie и перевод шапки идут за выбором."""

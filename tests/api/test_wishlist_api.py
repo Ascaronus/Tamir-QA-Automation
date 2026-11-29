@@ -36,9 +36,9 @@
 Запросы идут через ``QaHttpClient`` (он режет прод-хосты и подставляет
 publishable-ключ витрины); авторизация — покупатель из ``QA_WEB_EMAIL``:
 ``POST /auth/customer/emailpass`` (тот же вход, что у e2e и сценария
-отзывов). Аккаунт на стэнде общий и уже что-то держит в вишлисте, поэтому
+отзывов). Аккаунт на стенде общий и уже что-то держит в вишлисте, поэтому
 ``wishlist`` снимает снимок списка до теста и убирает только то, что добавил
-тест, а сам вход делаем один раз за прогон: на стэнде вход ограничен пятью
+тест, а сам вход делаем один раз за прогон: на стенде вход ограничен пятью
 попытками в час.
 """
 
@@ -64,7 +64,7 @@ UNAUTHENTICATED_BODY_KEYS = {"message"}
 def buyer_token(api_client: MedusaStoreClient) -> str:
     """Токен покупателя стенда; ``api_client`` — чтобы ход был через общий транспорт.
 
-    Один вход на прогон обязателен: ``/auth/customer/emailpass`` на стэнде
+    Один вход на прогон обязателен: ``/auth/customer/emailpass`` на стенде
     ограничен пятью попытками в час, а тестов, которым нужен покупатель, несколько.
     """
     email = (os.getenv("QA_WEB_EMAIL") or "").strip()
@@ -77,7 +77,7 @@ def buyer_token(api_client: MedusaStoreClient) -> str:
         json={"email": email, "password": password},
     )
     if response.status_code == 429:
-        pytest.skip("превышен лимит входов на стэнде (5 в час) — вишлист не проверяем")
+        pytest.skip("превышен лимит входов на стенде (5 в час) — вишлист не проверяем")
     if response.status_code != 200:
         pytest.fail(f"вход покупателем не получился: HTTP {response.status_code} {response.text[:120]}")
     token = (response.json() or {}).get("token") or ""
@@ -131,7 +131,7 @@ _SNAPSHOT_TAKEN = False
 
 @pytest.fixture()
 def wishlist(wl: WishlistApi) -> list[str]:
-    """Снимок до теста и уборка после: аккаунт на стэнде общий.
+    """Снимок до теста и уборка после: аккаунт на стенде общий.
 
     Убираем только то, что тест добавил, — чужие записи аккаунта не трогаем,
     иначе соседние прогоны (e2e, сценарии) останутся без своего вишлиста.
@@ -280,13 +280,13 @@ def test_add_malformed_product_returns_400(wl: WishlistApi, wishlist: list[str],
 
 def test_add_without_product_id_returns_400(wl: WishlistApi, wishlist: list[str],
                                             steps) -> None:
-    """Пустое тело → 400; на стэнде код ошибки — ``INVALID_PRODUCT``."""
+    """Пустое тело → 400; на стенде код ошибки — ``INVALID_PRODUCT``."""
     with steps("POST без product_id"):
         response = wl.add_raw({})
 
     assert response.status_code == 400, response.text
     assert response.json().get("code") == "INVALID_PRODUCT", (
-        "ождаем INVALID_PRODUCT (так на стэнде), получили " + response.text[:120]
+        "ождаем INVALID_PRODUCT (так на стенде), получили " + response.text[:120]
     )
     assert wl.list()["product_ids"] == wishlist, "список изменился из-за ошибочного POST"
 
@@ -310,7 +310,7 @@ def test_oversized_body_returns_500_on_staging(wl: WishlistApi, wishlist: list[s
                                                product_id: str, steps) -> None:
     """Большое тело (несколько КБ) стенд валит в 500 вместо 4xx — отклонение.
 
-    Замерено на стэнде: ``product_id`` в 2000 символов (тело ~2 КБ) ещё
+    Замерено на стенде: ``product_id`` в 2000 символов (тело ~2 КБ) ещё
     обрабатывается как обычно → 400 ``INVALID_PRODUCT``; ``product_id`` в 3000
     символов (тело ~3 КБ) и лишнее поле от ~2 КБ → HTTP 500
     ``unknown_error``. По контракту здесь должен быть 4xx (413 Payload Too

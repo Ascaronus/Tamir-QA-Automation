@@ -25,7 +25,7 @@ pytestmark = [pytest.mark.e2e, pytest.mark.checkout]
 # Корзины, оставшиеся у теста (guest-корзина живёт в localStorage браузера, тест её не оформляет).
 _LEFTOVER_CARTS: list[str] = []
 
-# Обязательные поля формы оформления — id ошибок вида #checkout-<поле>-error замечены на стэнде.
+# Обязательные поля формы оформления — id ошибок вида #checkout-<поле>-error замечены на стенде.
 _REQUIRED_FIELDS = ("firstName", "lastName", "phone", "postalCode", "city", "address1")
 
 
@@ -133,4 +133,4 @@ def test_checkout_empty_submit_reports_field_errors(page, steps) -> None:
             f"пустая форма раскрыла выбор доставки ({CHECKOUT_SHIPPING_INPUTS}: {shipping.count()})"
         body = page.inner_text("body")
         receipt = [t for t in ORDER_RECEIPT_HEADING_TEXTS if t in body]
-        assert not receipt, f"стэнд подтвердил заказ при пустой форме: найдено {receipt}"
+        assert not receipt, f"стенд подтвердил заказ при пустой форме: найдено {receipt}"

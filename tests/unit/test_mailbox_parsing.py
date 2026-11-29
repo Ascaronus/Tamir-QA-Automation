@@ -1,7 +1,7 @@
 """Юнит-проверки читалки Mailpit ``qa/mailbox.py`` (без сети).
 
 Сети здесь нет: вместо транспорта к сессии клиента примонтирована подставка,
-которая отвечает записанными формами API — ровно так отвечает Mailpit стэнда
+которая отвечает записанными формами API — ровно так отвечает Mailpit стенда
 (проверено против живого сервера 24.11.2026).  На этом месте уже ломалось:
 тело письма искали на ``/api/v1/messages/{id}/text`` и
 ``/api/v1/messages/{id}/source``, а эта сборка отвечает на них 404 — тело
@@ -31,7 +31,7 @@ MAILPIT_URL = "http://127.0.0.1:8025"
 MAILBOX = "qa-reg-7f3a9c@example.com"
 DRUGI_YASHIK = "qa-other-1b2c3d@example.com"
 
-#: тема реального письма регистрации стэнда
+#: тема реального письма регистрации стенда
 REG_SUBJECT = "TAMIR — Kod za registraciju / Registration code"
 
 #: текст реального письма регистрации: шестизначный код плюс обратный отсчёт
@@ -60,7 +60,7 @@ def pismo(
     to: list[str],
     cc: list[str] | None = None,
 ) -> dict:
-    """Письмо в форме списка — так отвечает ``/api/v1/messages`` на стэнде."""
+    """Письмо в форме списка — так отвечает ``/api/v1/messages`` на стенде."""
     entry = {
         "ID": message_id,
         "MessageID": f"<{message_id}.tamir@test.tamir.rs>",
@@ -189,7 +189,7 @@ def test_messages_for_keeps_only_letters_addressed_to_the_mailbox(pochta) -> Non
 
 
 def test_messages_for_pros_the_list_with_the_requested_limit(pochta) -> None:
-    """``limit`` уходит в запрос: на стэнде ящик набит старой почтой."""
+    """``limit`` уходит в запрос: на стенде ящик набит старой почтой."""
     box, podstavka = pochta()
 
     assert box.messages_for(MAILBOX, limit=25) == []
@@ -370,7 +370,7 @@ def test_basic_auth_header_is_sent_when_credentials_set(monkeypatch, pochta) -> 
 
 
 def test_no_auth_header_without_credentials(pochta) -> None:
-    """Без переменных окружения запрос уходит неаутентифицированным (API стэнда открыт внутри сети)."""
+    """Без переменных окружения запрос уходит неаутентифицированным (API стенда открыт внутри сети)."""
     box, podstavka = pochta()
 
     box.messages_for(MAILBOX)

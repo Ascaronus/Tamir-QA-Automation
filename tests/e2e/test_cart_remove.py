@@ -1,6 +1,6 @@
 """E2E-11. Удаление позиции из корзины: позиция исчезает, корзина до пустого состояния
 
-Тест идёт по **живому стэнду** ``https://test.tamir.rs``. Кладёт в корзину две
+Тест идёт по **живому стенду** ``https://test.tamir.rs``. Кладёт в корзину две
 разные товары, удаляет сначала одну (второй на месте), потом вторую — и корзина
 переходит в пустое состояние («Vaša korpa je prazna»). Удаление — это
 ``DELETE .../line-items/<id>`` (проверено прогоном), и шаг ждёт именно ответ
@@ -28,9 +28,9 @@ _PRODUCT_FIELDS = "id,handle,title,variants.id,variants.manage_inventory,variant
 
 
 def _pick_buyable_handles(api_client: MedusaStoreClient, count: int) -> list[tuple[str, str]]:
-    """Хэндлы и заголовки первых ``count`` покупаемых товаров стэнда (через API).
+    """Хэндлы и заголовки первых ``count`` покупаемых товаров стенда (через API).
 
-    Идём по API, а не по сетке каталога: на стэнде 19 товаров, часть вне остатка,
+    Идём по API, а не по сетке каталога: на стенде 19 товаров, часть вне остатка,
     и полагаться на порядок карточок хрупко — API отдаёт стабильный список.
     """
     body = api_client._get(f"/store/products?limit=50&country_code=rs&fields={_PRODUCT_FIELDS}")
@@ -64,7 +64,7 @@ def _remove_line(page, shop: Storefront, title: str) -> None:
 
 @pytest.fixture(scope="module", autouse=True)
 def _cleanup_guest_carts(api_client: MedusaStoreClient):
-    """Удаляет содержимое корзин, оставшихся от прерванного теста, — не мусорить на стэнде."""
+    """Удаляет содержимое корзин, оставшихся от прерванного теста, — не мусорить на стенде."""
     yield
     for cart_id in _LEFTOVER_CARTS:
         try:
@@ -78,10 +78,10 @@ def test_cart_remove_line_item(page, steps, api_client: MedusaStoreClient):
     shop = Storefront(page)
 
     with steps("открыть каталог и выбрать два разных товара",
-               "через API получены два разных хэндла товаров стэнда"):
+               "через API получены два разных хэндла товаров стенда"):
         picked = _pick_buyable_handles(api_client, 2)
         if len(picked) < 2:
-            pytest.skip("на стэнде не находится двух покупаемых товаров — корзину не из чего собрать")
+            pytest.skip("на стенде не находится двух покупаемых товаров — корзину не из чего собрать")
         (handle_a, title_a), (handle_b, title_b) = picked
         shop.goto_catalog()
 

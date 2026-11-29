@@ -1,12 +1,12 @@
 """E2E-12. Гостевая корзина сохраняется после перезагрузки страницы и перехода по каталогу
 
-Тест идёт по **живому стэнду** ``https://test.tamir.rs`` без авторизации: гость
+Тест идёт по **живому стенду** ``https://test.tamir.rs`` без авторизации: гость
 кладёт товар в корзину, перезагружает страницу и уходит по маршруту
 каталог → карточка товара → корзина. Идентификатор гостевой корзины живёт в
 ``localStorage`` (ключ ``tb_cart_id``) и позиции подтягиваются по нему — ни на
 шаге перехода, ни после перезагрузки корзина не обнуляется и не подменяется новой.
 
-Нюанс стэнда (проверено прогоном): после перезагрузки корзина сначала рендерится
+Нюанс стенда (проверено прогоном): после перезагрузки корзина сначала рендерится
 пустой (SSR не знает id из localStorage) и позиции дорисовывает клиент — поэтому
 шаги ждут позиции через ``wait_for_cart_lines``, а не сверяют сразу.
 """
@@ -32,7 +32,7 @@ _PRODUCT_FIELDS = "id,handle,title,variants.id,variants.manage_inventory,variant
 
 
 def _pick_buyable_handle(api_client: MedusaStoreClient) -> tuple[str, str] | None:
-    """Хэндл и заголовок первого покупаемого товара стэнда (через API)."""
+    """Хэндл и заголовок первого покупаемого товара стенда (через API)."""
     body = api_client._get(f"/store/products?limit=50&country_code=rs&fields={_PRODUCT_FIELDS}")
     for product in body.get("products") or []:
         handle = product.get("handle") or ""
@@ -43,7 +43,7 @@ def _pick_buyable_handle(api_client: MedusaStoreClient) -> tuple[str, str] | Non
 
 @pytest.fixture(scope="module", autouse=True)
 def _cleanup_guest_carts(api_client: MedusaStoreClient):
-    """Удаляет содержимое корзин, оставшихся от прерванного теста, — не мусорить на стэнде."""
+    """Удаляет содержимое корзин, оставшихся от прерванного теста, — не мусорить на стенде."""
     yield
     for cart_id in _LEFTOVER_CARTS:
         try:
@@ -60,7 +60,7 @@ def test_guest_cart_survives_reload(page, steps, api_client: MedusaStoreClient):
                "витрина получила POST /line-items, id корзины появился в localStorage"):
         picked = _pick_buyable_handle(api_client)
         if not picked:
-            pytest.skip("на стэнде нет покупаемых товаров — корзину нечем наполнить")
+            pytest.skip("на стенде нет покупаемых товаров — корзину нечем наполнить")
         handle, title = picked
         shop.goto_catalog()
         shop.open_product(f"/rs/products/{handle}")

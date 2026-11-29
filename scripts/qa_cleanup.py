@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Убирает тестовые данные, которые оставили сценарные прогоны на стэнде.
+"""Убирает тестовые данные, которые оставили сценарные прогоны на стенде.
 
 Сценарии ``tests/api`` и ``tests/e2e`` намеренно оформляют настоящие заказы и
 заводят тестовых покупателей — иначе проверка «купить шапку» не настоящая.
@@ -46,7 +46,7 @@ from qa.medusa_admin import MedusaAdminClient, MedusaAdminError  # noqa: E402
 
 
 def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(description="Уборка тестовых данных на стэнде")
+    parser = argparse.ArgumentParser(description="Уборка тестовых данных на стенде")
     parser.add_argument("--run-tag", default=os.getenv("QA_RUN_TAG", ""),
                         help="метка прогона (по умолчанию QA_RUN_TAG; пусто = все тестовые данные)")
     parser.add_argument("--dry-run", action="store_true", help="только показать найденное")

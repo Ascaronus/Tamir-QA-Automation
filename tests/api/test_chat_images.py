@@ -178,7 +178,6 @@ def guest_thread(api_client):
         _delete_thread(http, token, conversation_id)
 
 
-@allure.story("Чат: отправка изображений")
 @allure.severity(allure.severity_level.CRITICAL)
 @pytest.mark.parametrize("fmt,builder", SUPPORTED_IMAGES, ids=[fmt for fmt, _ in SUPPORTED_IMAGES])
 def test_supported_images_accepted(guest_thread, steps, fmt: str, builder: Callable[[], bytes]):
@@ -212,7 +211,6 @@ def test_supported_images_accepted(guest_thread, steps, fmt: str, builder: Calla
         assert mine[0].get("sender") == "customer", f"sender={mine[0].get('sender')!r}, ожидался customer"
 
 
-@allure.story("Чат: отправка изображений")
 @allure.severity(allure.severity_level.NORMAL)
 def test_image_over_five_mebibytes_rejected(guest_thread, steps):
     """Файл больше 5 MiB отбивается правилом чата: 413 CHAT_IMAGE_TOO_LARGE, не 500."""
@@ -236,7 +234,6 @@ def test_image_over_five_mebibytes_rejected(guest_thread, steps):
         allure.attach(f"jpeg {len(raw)} байт -> 413 CHAT_IMAGE_TOO_LARGE", "правило чата", allure.attachment_type.TEXT)
 
 
-@allure.story("Чат: отправка изображений")
 @allure.severity(allure.severity_level.NORMAL)
 def test_body_over_route_limit_rejected_without_server_error(guest_thread, steps):
     """Огромный png отсекает лимит тела маршрута (7 MiB): 413 PAYLOAD_TOO_LARGE, не 500.
@@ -265,7 +262,6 @@ def test_body_over_route_limit_rejected_without_server_error(guest_thread, steps
         )
 
 
-@allure.story("Чат: отправка изображений")
 @allure.severity(allure.severity_level.CRITICAL)
 @pytest.mark.parametrize(
     "label,image",
@@ -291,7 +287,6 @@ def test_non_image_content_rejected(guest_thread, steps, label: str, image: str)
         allure.attach(f"{label}: {response.status_code} {_code_of(response)}", "валидация формата", allure.attachment_type.TEXT)
 
 
-@allure.story("Чат: отправка изображений")
 @allure.severity(allure.severity_level.NORMAL)
 def test_repeated_client_id_does_not_duplicate_image(guest_thread, steps):
     """Повтор того же ``clientId`` (витрина шлёт его при ретраях) не множит картинки."""

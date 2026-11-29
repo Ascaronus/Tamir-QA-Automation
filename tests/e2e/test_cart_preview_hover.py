@@ -1,8 +1,8 @@
 """E2E-9. Предпросмотр корзины в шапке открывается при наведении и показывает её содержимое
 
-Тест идёт по **живому стэнду** ``https://test.tamir.rs``: открывает карточку товара,
+Тест идёт по **живому стенду** ``https://test.tamir.rs``: открывает карточку товара,
 наводится на корзину в шапке до и после добавления позиции и сверяет содержимое
-выпадающей панели. Нюанс стэнда (проверено прогоном): диалог «Proizvod je dodat u
+выпадающей панели. Нюанс стенда (проверено прогоном): диалог «Proizvod je dodat u
 korpu» модальный и перекрывает шапку — пока он открыт, предпросмотр по наведению не
 открывается, поэтому перед наведением диалог закрывается кнопкой «Nastavi kupovinu».
 """
@@ -35,9 +35,9 @@ _PRODUCT_FIELDS = (
 
 
 def _pick_in_stock(api_client: MedusaStoreClient, need: int, exclude: tuple[str, ...] = ()) -> str | None:
-    """Хэндл товара стэнда с остатком не меньше ``need`` (исключая ``exclude``).
+    """Хэндл товара стенда с остатком не меньше ``need`` (исключая ``exclude``).
 
-    На стэнде почти у всех вариантов остаток 1 — берём товар с запасом, чтобы
+    На стенде почти у всех вариантов остаток 1 — берём товар с запасом, чтобы
     конкурентный прогон не обнулил его посреди теста.
     """
     body = api_client._get(f"/store/products?limit=50&country_code=rs&fields={_PRODUCT_FIELDS}")
@@ -54,7 +54,7 @@ def _pick_in_stock(api_client: MedusaStoreClient, need: int, exclude: tuple[str,
 
 @pytest.fixture(scope="module", autouse=True)
 def _cleanup_guest_carts(api_client: MedusaStoreClient):
-    """Удаляет содержимое корзин, оставшихся от прерванного теста, — не мусорить на стэнде."""
+    """Удаляет содержимое корзин, оставшихся от прерванного теста, — не мусорить на стенде."""
     yield
     for cart_id in _LEFTOVER_CARTS:
         try:
@@ -70,7 +70,7 @@ def test_cart_preview_opens_on_hover(page, steps, api_client: MedusaStoreClient)
     with steps("открыть каталог и карточку товара", "открылась страница товара, в шапке есть корзина"):
         handle = _pick_in_stock(api_client, 1)
         if not handle:
-            pytest.skip("на стэнде нет товаров в остатке — нечего добавлять в корзину")
+            pytest.skip("на стенде нет товаров в остатке — нечего добавлять в корзину")
         shop.goto_catalog()
         shop.open_product(f"/rs/products/{handle}")
         assert page.locator(CART_PREVIEW_WRAP).count() > 0, "в шапке нет обёртки корзины, открывающей предпросмотр"

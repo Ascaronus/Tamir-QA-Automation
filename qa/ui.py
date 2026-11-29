@@ -162,7 +162,7 @@ CART_ADDED_NAME = "p.cart-added-name"
 
 # --- предпросмотр корзины в шапке (CartPreview.tsx) ---------------------------------
 CART_PREVIEW_WRAP = "div.header-cart-preview"
-# href у ссылки триггера на стэнде то «/rs/cart», то «/rs/korpa» — держимся за класс
+# href у ссылки триггера на стенде то «/rs/cart», то «/rs/korpa» — держимся за класс
 CART_PREVIEW_TRIGGER = "div.header-cart-preview a.header-action"
 CART_PREVIEW = "section.cart-preview"
 CART_PREVIEW_ROW = "li.cart-preview-row"
@@ -243,13 +243,13 @@ def profile_field_error(selector: str) -> str:
 # --- вход и восстановление пароля (LoginForm.tsx, paths.ts) -------------------------
 LOGIN_PATH = "/rs/account/login"
 # ссылка с формы входа ведёт на /rs/account/forgot-password (rewrite «nalog/zaboravljena-lozinka»);
-# на стэнде в href живёт кириллический слаг, поэтому принимаем оба варианта
+# на стенде в href живёт кириллический слаг, поэтому принимаем оба варианта
 RESET_LINK = 'a[href="/rs/nalog/zaboravljena-lozinka"], a[href="/rs/account/forgot-password"]'
 # live-форма рендерит <input type="email" required> без name и id
 RESET_EMAIL = 'input[type="email"]'
 RESET_SUBMIT = "form button[type=submit]"
 RESET_TITLE_RE = re.compile(r"(promena|reset|obnova).*lozinke?", re.I)
-# адрес страницы восстановления — и кириллический слаг стэнда, и англоязычный rewrite
+# адрес страницы восстановления — и кириллический слаг стенда, и англоязычный rewrite
 RESET_PATH_RE = re.compile(r"/rs/(nalog/zaboravljena-lozinka|account/forgot-password)")
 # ошибка формы, относящаяся к адресу («Unesite ispravnu imejl adresu»)
 EMAIL_ERROR_RE = re.compile(r"(imejl|email|e-mail|adresa)", re.I)
@@ -358,7 +358,7 @@ class Storefront:
 
         ВАЖНО: витрина создаёт пустую гостевую корзину ещё на загрузке каталога, поэтому
         id корзины в ``localStorage`` — не признак добавления. Ждём ответ
-        ``POST .../carts/<id>/line-items``: так делает сама витрина (проверено на стэнде).
+        ``POST .../carts/<id>/line-items``: так делает сама витрина (проверено на стенде).
         """
         if quantity is not None:
             self.page.fill(PRODUCT_QTY_INPUT, str(quantity))

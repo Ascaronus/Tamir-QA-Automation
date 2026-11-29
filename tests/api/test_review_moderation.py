@@ -10,7 +10,7 @@
 * оптимистичная блокировка: запрос со старым ``version`` отбит кодом ``409`` и
   ``REVIEW_CHANGED``, то есть два модератора не перетирают правки друг друга.
 
-Отзыв тест создаёт сам — свои данные, а не чужие строки стэнда: раньше сценарий
+Отзыв тест создаёт сам — свои данные, а не чужие строки стенда: раньше сценарий
 брал первый попавшийся ``published`` и на стенде без опубликованных отзывов
 просто пропускался. Поэтому сначала регистрация покупателя по OTP-письму и
 ``POST /store/reviews`` с обходом Turnstile (см. ``qa.reviews``), и только потом
@@ -52,7 +52,6 @@ def _admin_row(admin_client, review_id: str) -> tuple[Any, int, Any]:
     return find_admin_review(admin_client.client, admin_headers(admin_client), review_id)
 
 
-@allure.story("Модерация отзыва")
 @allure.severity(allure.severity_level.CRITICAL)
 def test_hide_review_then_restore(api_client, admin_client, mailbox, run_tag, steps):
     """Лавка прячет отзыв, витрина его теряет, затем отзыв возвращается покупателю."""
