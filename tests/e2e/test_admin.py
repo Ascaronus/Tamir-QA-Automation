@@ -1,4 +1,4 @@
-"""E2E админки Medusa v2 на стэнде: вход, guards, список товаров, список заказов.
+"""E2E админки Medusa v2 на стенде: вход, guards, список товаров, список заказов.
 
 Зонды probe_admin1/2/3 (27.11.2026, headless Chromium 1440x900) и
 probe_admin_orders/cancel/menu/confirm (28.11.2026, для E2E-36). Админка
@@ -31,7 +31,7 @@ probe_admin_orders/cancel/menu/confirm (28.11.2026, для E2E-36). Админк
   ``10 of 10 results`` (поле ``input[type=search][name=q]``);
 * ``/app/orders``: ``thead`` — Order/Date/Customer/Sales Channel/Payment/
   Fulfillment/Order Total, пагинация ``20 of 164 results``. КАНДИДАТ В БАГИ:
-  в списке остаются заказы прошлых прогонов QA E2E — мусорные данные стэнда
+  в списке остаются заказы прошлых прогонов QA E2E — мусорные данные стенда
   не чистятся (тест от этого не зависит, он проверяет непустоту);
 * ``Ctrl+K`` — командная палитра: ``dialog`` c ``input[role=combobox]``
   (плейсхолдер «Jump to or find anything...»), закрывается по ``Escape``;
@@ -183,7 +183,7 @@ def _cancel_menu_trigger(page):
 
 @pytest.fixture(scope="session")
 def admin_credentials() -> tuple[str, str]:
-    """Логин/пароль админки стэнда только из ``.env`` (значения не печатаем)."""
+    """Логин/пароль админки стенда только из ``.env`` (значения не печатаем)."""
     email = os.getenv("MEDUSA_ADMIN_EMAIL", "")
     password = os.getenv("MEDUSA_ADMIN_PASSWORD", "")
     if not (email and password):
@@ -204,7 +204,7 @@ def admin_context(browser, config: QaConfig, admin_credentials: tuple[str, str])
         _wait_logged_in(page)
     except Exception as exc:  # не печатаем реквизиты — только суть сбоя
         context.close()
-        pytest.fail(f"вход в админку стэнда не удался: {type(exc).__name__}")
+        pytest.fail(f"вход в админку стенда не удался: {type(exc).__name__}")
     page.close()
     yield context
     context.close()
@@ -221,7 +221,6 @@ def anon_admin_page(browser, config: QaConfig):
         context.close()
 
 
-@allure.story("Гость не попадает в админку")
 @allure.severity(allure.severity_level.CRITICAL)
 def test_anonymous_is_redirected_to_login(anon_admin_page, config: QaConfig, steps):
     """``/app``, ``/app/products``, ``/app/orders`` без сессии → форма входа.
@@ -259,7 +258,6 @@ def test_anonymous_is_redirected_to_login(anon_admin_page, config: QaConfig, ste
     assert errors == []
 
 
-@allure.story("Неверный пароль не пускает внутрь")
 @allure.severity(allure.severity_level.CRITICAL)
 def test_wrong_password_is_rejected(anon_admin_page, config: QaConfig,
                                     admin_credentials: tuple[str, str], steps):
@@ -298,13 +296,12 @@ def test_wrong_password_is_rejected(anon_admin_page, config: QaConfig,
     assert all("Invalid email or password" in e for e in errors), errors
 
 
-@allure.story("Успешный вход открывает админку")
 @allure.severity(allure.severity_level.CRITICAL)
 def test_login_lands_on_orders(admin_context, config: QaConfig, steps):
     """После входа ``/app`` → ``/app/orders`` с ``h1`` «Orders».
 
     Замерено: отдельного дашборда нет — Medusa v2 ведёт прямиком в список
-    заказов (это и есть лендинг после логина). КАНДИДАТ В БАГИ в стэнде:
+    заказов (это и есть лендинг после логина). КАНДИДАТ В БАГИ в стенде:
     в шапке смешаны языки (``Recenzije``, ``Импорт``) — не проверяем и не
     закрепляем, просто не мешаем навигации.
     """
@@ -327,14 +324,13 @@ def test_login_lands_on_orders(admin_context, config: QaConfig, steps):
         page.close()
 
 
-@allure.story("Список товаров админки совпадает с каталогом стэнда")
 @allure.severity(allure.severity_level.CRITICAL)
 def test_admin_products_match_storefront(admin_context, config: QaConfig,
                                          api_client: MedusaStoreClient, steps):
     """``/app/products``: таблица с 16 строками = 16 товаров ``/store/products``.
 
     Замерено: ``thead`` — Product/Collection/Sales Channels/Variants/Status,
-    подпись ``16 of 16 results``; на стэнде ровно 16 опубликованных товаров,
+    подпись ``16 of 16 results``; на стенде ровно 16 опубликованных товаров,
     и витрина отдаёт те же 16. Сверяем названия один-в-один — админка не
     должна терять или добавлять товары.
     """
@@ -366,10 +362,9 @@ def test_admin_products_match_storefront(admin_context, config: QaConfig,
         page.close()
 
 
-@allure.story("Список заказов админки рендерится")
 @allure.severity(allure.severity_level.CRITICAL)
 def test_admin_orders_list_renders(admin_context, config: QaConfig, steps):
-    """``/app/orders`` рендерится и непустой (факт стэнда, а не идеал).
+    """``/app/orders`` рендерится и непустой (факт стенда, а не идеал).
 
     Замерено: ``thead`` — Order/Date/Customer/Sales Channel/Payment/
     Fulfillment/Order Total; подпись вида ``20 of 164 results`` (20 на
@@ -395,7 +390,6 @@ def test_admin_orders_list_renders(admin_context, config: QaConfig, steps):
         page.close()
 
 
-@allure.story("Поиск по товарам и командная палитра")
 @allure.severity(allure.severity_level.NORMAL)
 def test_admin_product_search_and_command_palette(admin_context, config: QaConfig,
                                                   steps):
@@ -434,7 +428,6 @@ def test_admin_product_search_and_command_palette(admin_context, config: QaConfi
         page.close()
 
 
-@allure.story("Отмена заказа средствами UI админки")
 @allure.severity(allure.severity_level.CRITICAL)
 def test_e2e_36_cancel_order_through_admin_ui(admin_context, config: QaConfig,
                                               api_client: MedusaStoreClient,
@@ -463,7 +456,7 @@ def test_e2e_36_cancel_order_through_admin_ui(admin_context, config: QaConfig,
       6 раз (бейджи заказа и платежа), список по ``?q=`` отдаёт в колонке
       Payment ``Canceled``, админ-API даёт ``status = canceled``;
     * отменённый заказ не удаляется (Medusa 2.13.6: ``DELETE /admin/orders`` —
-      404), повторная отмена ошибкой; на стэнде остаётся ещё один QA-заказ —
+      404), повторная отмена ошибкой; на стенде остаётся ещё один QA-заказ —
       КАНДИДАТ В БАГИ уже отмечен в ``test_admin_orders_list_renders``.
 
     Заказ заведён через ``run_checkout`` и доведён до конца, поэтому корзины

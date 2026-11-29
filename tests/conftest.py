@@ -10,6 +10,7 @@ import pytest
 from qa import net
 from qa.config import QaConfig, load_config
 from qa.http import QaHttpClient
+from qa.report_labels import apply_allure_labels
 from qa.steps import dump as dump_steps, has_recorded
 from qa.steps import tracked_step
 
@@ -28,6 +29,20 @@ def _host_overrides(config: QaConfig) -> None:
     фикстура не делает ничего; тот же список уходит флагам Chromium ниже.
     """
     net.install_getaddrinfo_patch(config.host_overrides)
+
+
+# --------------------------------------------------------------------------- вкладки отчёта
+
+
+def pytest_collection_modifyitems(session, config, items) -> None:
+    """Разкладывает все тесты по вкладкам «Функциональность» в отчёте Allure.
+
+    Без меток ``feature``/``story`` вкладка показывает плоский список из двух
+    сотен строк. Реестр меток — в ``qa/report_labels.py``; свои ``@allure.feature``
+    и ``@allure.story`` у теста остаются как есть.
+    """
+
+    apply_allure_labels(items)
 
 
 # --------------------------------------------------------------------------- шаги кейса
@@ -86,9 +101,9 @@ def run_tag() -> str:
 
 @pytest.fixture(scope="session")
 def base_url(config: QaConfig) -> str:
-    """Playwright base URL: адрес стэнда, а не публичный домен из canonical.
+    """Playwright base URL: адрес стенда, а не публичный домен из canonical.
 
-    ``config.site_origin`` на стэнде равно ``https://tamir.rs`` (это поле про
+    ``config.site_origin`` на стенде равно ``https://tamir.rs`` (это поле про
     SEO-атрибуты), поэтому для браузера берём ``web_url``: ходить на прод-домен
     запрещает и guard, и здравый смысл.
     """

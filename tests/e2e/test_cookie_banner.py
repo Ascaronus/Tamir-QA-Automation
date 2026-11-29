@@ -45,7 +45,6 @@ def _consent_value(context) -> str | None:
     return None
 
 
-@allure.story("Согласие на аналитические cookie")
 @allure.severity(allure.severity_level.NORMAL)
 def test_new_visitor_rejects_analytics_cookie(browser, base_url, steps):
     """Первый визит: баннер виден, «Odbij analitiku» ставит rejected и закрывает баннер."""
@@ -100,7 +99,6 @@ def test_new_visitor_rejects_analytics_cookie(browser, base_url, steps):
         context.close()
 
 
-@allure.story("Согласие на аналитические cookie")
 @allure.severity(allure.severity_level.NORMAL)
 def test_new_visitor_accepts_analytics_cookie(browser, base_url, steps):
     """Первый визит: «Prihvati analitiku» ставит accepted и тоже снимает баннер."""

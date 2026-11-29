@@ -8,7 +8,7 @@
 
 Данных много не нужно: за прогон оформляется ровно один заказ, он же и
 отменяется в конце.  Незавершённые корзины освобождают товар в финальном
-``teardown`` — иначе они держат резерв на складе стэнда.
+``teardown`` — иначе они держат резерв на складе стенда.
 
 Шаги описаны фикстурой ``steps``: они попадают и в Allure, и в текст тест-кейса
 в Kiwi TCMS (см. ``qa/steps.py``).
@@ -44,7 +44,6 @@ ADDRESS = {
 }
 
 
-@allure.story("Гость оформляет заказ")
 @allure.severity(allure.severity_level.BLOCKER)
 def test_guest_order_reaches_the_shop(
     api_client, admin_client, run_tag, steps, _cleanup_carts
@@ -130,7 +129,7 @@ def test_guest_order_reaches_the_shop(
         # количество смотрим в полной выборке заказа.
         full = store.get_order(order_id, fields="")
         assert (full.get("items") or [{}])[0].get("quantity") == 2
-        # Ответ ``complete`` метки не носит (проверено на стэнде), поэтому
+        # Ответ ``complete`` метки не носит (проверено на стенде), поэтому
         # метку прогона читаем заказом: по ней работает уборка после набегов.
         assert (seen.get("metadata") or {}).get("qa_run") == run_tag, (
             "метка прогона не перешла из корзины в заказ — её не уберёт уборка"
@@ -150,8 +149,8 @@ def test_guest_order_reaches_the_shop(
         )
 
     with steps("Покупателю уходит письмо о заказе",
-               "в почтовом ящике стэнда появилось письмо на адрес покупателя"):
-        # На стэнде почта собирается в Mailpit; это не проверка текста письма,
+               "в почтовом ящике стенда появилось письмо на адрес покупателя"):
+        # На стенде почта собирается в Mailpit; это не проверка текста письма,
         # а проверка, что уведомление о заказе вообще появляется.
         from qa.mailbox import Mailbox
 
@@ -162,7 +161,6 @@ def test_guest_order_reaches_the_shop(
         assert message is not None, "письмо о заказе не пришло"
 
 
-@allure.story("Склад не даёт купить больше, чем есть")
 @allure.severity(allure.severity_level.CRITICAL)
 def test_too_much_of_a_product_is_rejected(api_client, run_tag, steps, _cleanup_carts):
     """Попытка взять больше остатка заканчивается понятным отказом."""
@@ -203,7 +201,6 @@ def test_too_much_of_a_product_is_rejected(api_client, run_tag, steps, _cleanup_
         assert refreshed.get("total") in (None, 0), "пустая корзина показывает оплату"
 
 
-@allure.story("Товары каталога открываются на витрине")
 @allure.severity(allure.severity_level.NORMAL)
 def test_every_catalog_product_has_a_working_page(api_client, web_client, config, steps):
     """Ссылка витрины строится из ``handle``: битый handle = битая карточка."""

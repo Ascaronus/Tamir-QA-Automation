@@ -41,7 +41,6 @@ def _launcher_expanded(page) -> str | None:
     return page.locator(CHAT_LAUNCHER).first.get_attribute("aria-expanded")
 
 
-@allure.story("Виджет чата TAMIR")
 @allure.severity(allure.severity_level.NORMAL)
 def test_chat_launcher_opens_panel_and_closes(page, steps):
     """Гость открывает чат лаунчером, сверяет панель и закрывает её кнопкой ×."""
@@ -102,7 +101,6 @@ def test_chat_launcher_opens_panel_and_closes(page, steps):
         )
 
 
-@allure.story("Виджет чата TAMIR")
 @allure.severity(allure.severity_level.NORMAL)
 def test_chat_panel_reopens_after_close(page, steps):
     """Панель переоткрывается лаунчером после закрытия — без отправки сообщений."""

@@ -31,7 +31,7 @@ from qa.medusa_admin import MedusaAdminError
 
 pytestmark = [pytest.mark.scenario, pytest.mark.api]
 
-#: товар каталога стэнда (после пересидинга 2026-11 каталог получил новые id;
+#: товар каталога стенда (после пересидинга 2026-11 каталог получил новые id;
 #: старого ``prod_0101H...`` больше нет — ``404 PRODUCT_NOT_FOUND``)
 PRODUCT_ID = "prod_01M4R26AQMQTKE7PHGQV0F3TC5"
 REVIEW_BODY = "QA scenario review: quality feels solid, delivery was on time."
@@ -165,7 +165,7 @@ def _soft_delete_review(admin_client, review_id: str) -> str:
 
     ``POST /admin/reviews/<id>`` сверяет ``version`` с текущей строкой: не
     совпала — ``409 REVIEW_CHANGED``. Отзыв, созданный через API витрины,
-    стартует с ``version = 0`` (сиды стэнда — с ``1``), поэтому сначала берём
+    стартует с ``version = 0`` (сиды стенда — с ``1``), поэтому сначала берём
     актуальную ``version`` из админ-списка, а её номер и запасные версии.
     После правки строка обязана исчезнуть из админ-списка или перестать быть
     ``published`` — это и проверяем, поэтому протекающий отзыв тест не спрячет.
@@ -218,7 +218,6 @@ def _soft_delete_review(admin_client, review_id: str) -> str:
     )
 
 
-@allure.story("Отзыв покупателя: публикация и витрина")
 @allure.severity(allure.severity_level.CRITICAL)
 def test_review_publishes_and_appears_on_storefront(api_client, mailbox, admin_client, run_tag, steps):
     """Капча и рейтинг отсекаются, отзыв сразу виден витрине, уборка проверена."""
@@ -333,7 +332,6 @@ def test_review_publishes_and_appears_on_storefront(api_client, mailbox, admin_c
         pytest.fail(f"уборка отзыва не подтверждена: {cleanup_note}")
 
 
-@allure.story("Отзыв покупателя: публикация и витрина")
 def test_review_requires_login(api_client, steps):
     """Аноним не может публиковать отзыв — ``401 LOGIN_REQUIRED`` (писем не тратит)."""
     _skip_without_captcha_bypass()

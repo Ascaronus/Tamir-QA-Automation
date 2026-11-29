@@ -51,7 +51,7 @@ pytestmark = [pytest.mark.e2e, pytest.mark.catalog]
 
 LOGIN_PATH = "/app/login"
 REVIEWS_PATH = "/app/reviews"
-#: тот же товар каталога стэнда, что в tests/scenario/test_review_write_api.py
+#: тот же товар каталога стенда, что в tests/scenario/test_review_write_api.py
 PRODUCT_ID = "prod_01M4R26AQMQTKE7PHGQV0F3TC5"
 REVIEW_BODY = "QA reviews-admin review: moderation roundtrip from the UI."
 RATING = 5
@@ -151,7 +151,7 @@ def _wait_admin_status(admin_client, review_id: str, expected: str, timeout: flo
 
 @pytest.fixture(scope="session")
 def admin_credentials() -> tuple[str, str]:
-    """Логин/пароль админки стэнда только из ``.env`` (значения не печатаем)."""
+    """Логин/пароль админки стенда только из ``.env`` (значения не печатаем)."""
     email = os.getenv("MEDUSA_ADMIN_EMAIL", "")
     password = os.getenv("MEDUSA_ADMIN_PASSWORD", "")
     if not (email and password):
@@ -170,7 +170,7 @@ def reviews_admin_context(browser, config: QaConfig, admin_credentials: tuple[st
         _wait_logged_in(page)
     except Exception as exc:  # не печатаем реквизиты — только суть сбоя
         context.close()
-        pytest.fail(f"вход в админку стэнда не удался: {type(exc).__name__}")
+        pytest.fail(f"вход в админку стенда не удался: {type(exc).__name__}")
     page.close()
     yield context
     context.close()
@@ -192,7 +192,7 @@ def reviews_page(reviews_admin_context, config: QaConfig):
 
 @pytest.fixture(scope="module")
 def qa_review(api_client, mailbox, admin_client, run_tag) -> dict[str, str]:
-    """Свежий отзыв стэнда через API: ``{"id", "email"}``; в финале — мягкое удаление."""
+    """Свежий отзыв стенда через API: ``{"id", "email"}``; в финале — мягкое удаление."""
     if not captcha_bypass_token():
         pytest.skip(f"{CAPTCHA_BYPASS_ENV} не задана: обойти Turnstile нечем")
     moderation_ok, moderation_note = _moderation_state(admin_client)
@@ -303,7 +303,6 @@ def _wait_card(page, needle: str, attempts: int = 3):
 # ---------------------------------------------------------------- тесты
 
 
-@allure.story("Модерация отзывов: экран /app/reviews")
 @allure.severity(allure.severity_level.NORMAL)
 def test_reviews_page_shows_moderation_ui(reviews_page, steps):
     """E2E-28: ``h1`` «Reviews / Recenzije», карточки-``article``, форма и кнопки.
@@ -333,7 +332,6 @@ def test_reviews_page_shows_moderation_ui(reviews_page, steps):
     assert not errors, f"JS-ошибки на /app/reviews: {errors[:3]!r}"
 
 
-@allure.story("Модерация отзывов: новый отзыв в списке")
 @allure.severity(allure.severity_level.NORMAL)
 def test_created_review_visible_in_list(qa_review, reviews_page, admin_client, steps):
     """E2E-29: отзыв из API появляется в списке с email автора и бейджем published."""
@@ -351,7 +349,6 @@ def test_created_review_visible_in_list(qa_review, reviews_page, admin_client, s
     assert str(row.get("status")) == "published", f"статус в админ-API: {row.get('status')!r}"
 
 
-@allure.story("Модерация отзывов: содержимое карточки")
 @allure.severity(allure.severity_level.NORMAL)
 def test_review_card_content(qa_review, reviews_page, steps):
     """E2E-31: карточка показывает товар, рейтинг, автора и редактируемую форму."""
@@ -377,7 +374,6 @@ def test_review_card_content(qa_review, reviews_page, steps):
     )
 
 
-@allure.story("Модерация отзывов: Hide/Restore через UI")
 @allure.severity(allure.severity_level.CRITICAL)
 def test_hide_and_restore_roundtrip_via_ui(qa_review, reviews_page, admin_client, config, steps):
     """E2E-30: «Hide / Sakrij» и «Restore / Vrati» меняют статус (контроль по админ-API)."""

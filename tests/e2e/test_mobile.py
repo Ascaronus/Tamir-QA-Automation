@@ -187,10 +187,9 @@ def _cancel_own_order(admin_client: MedusaAdminClient, order_id: str) -> None:
         print(f"E2E-35: отмена заказа {order_id} не выполнена: {exc}")
 
 
-@allure.story("Мета вьюпорта и robots")
 @allure.severity(allure.severity_level.CRITICAL)
 def test_viewport_meta_and_noindex(browser, base_url, steps):
-    """``width=device-width`` и ``noindex`` — фундамент мобильной вёрстки стэнда."""
+    """``width=device-width`` и ``noindex`` — фундамент мобильной вёрстки стенда."""
     context = _mobile_context(browser, base_url)
     page = context.new_page()
     try:
@@ -201,13 +200,12 @@ def test_viewport_meta_and_noindex(browser, base_url, steps):
         )
         robots_content = page.locator('meta[name="robots"]').get_attribute("content") or ""
         assert "noindex" in robots_content, (
-            f"<meta name=robots>={robots_content!r}, стэнд обязан быть закрыт от индексации"
+            f"<meta name=robots>={robots_content!r}, стенд обязан быть закрыт от индексации"
         )
     finally:
         context.close()
 
 
-@allure.story("Горизонтальный скролл")
 @allure.severity(allure.severity_level.CRITICAL)
 def test_home_has_no_horizontal_overflow(browser, base_url, steps):
     """Главная при 390 не вылезает за вьюпорт: scrollWidth == clientWidth."""
@@ -228,7 +226,6 @@ def test_home_has_no_horizontal_overflow(browser, base_url, steps):
     assert not errors, f"pageerror на /rs при 390: {errors[:3]}"
 
 
-@allure.story("Горизонтальный скролл")
 @allure.severity(allure.severity_level.CRITICAL)
 def test_catalog_has_no_horizontal_overflow(browser, base_url, steps):
     """Каталог при 390: сетка в две колонки, карточки видимы, скролла по X нет."""
@@ -249,7 +246,6 @@ def test_catalog_has_no_horizontal_overflow(browser, base_url, steps):
         context.close()
 
 
-@allure.story("Счётчик и сетка каталога")
 @allure.severity(allure.severity_level.NORMAL)
 def test_catalog_count_matches_cards(browser, base_url, steps):
     """Счётчик ``p.catalog-count`` на мобильном совпадает с числом карточек (замерено: 16)."""
@@ -270,7 +266,6 @@ def test_catalog_count_matches_cards(browser, base_url, steps):
         context.close()
 
 
-@allure.story("Бургер-меню")
 @allure.severity(allure.severity_level.CRITICAL)
 def test_burger_menu_opens_sidebar(browser, base_url, steps):
     """Бургер в шапке открывает ``dialog#store-sidebar`` и закрывается кнопкой Zatvori.
@@ -313,7 +308,6 @@ def test_burger_menu_opens_sidebar(browser, base_url, steps):
     assert not errors, f"pageerror при работе с drawer: {errors[:3]}"
 
 
-@allure.story("Поиск на мобильном")
 @allure.severity(allure.severity_level.CRITICAL)
 def test_search_reachable_and_submits_query(browser, base_url, steps):
     """Форма поиска видна при 390 и отправляет ``?q=`` на каталог; выдача = карточки.
@@ -351,7 +345,6 @@ def test_search_reachable_and_submits_query(browser, base_url, steps):
         context.close()
 
 
-@allure.story("Панель фильтров")
 @allure.severity(allure.severity_level.NORMAL)
 def test_filter_drawer_fits_viewport(browser, base_url, steps):
     """«Filteri» на мобильном — нативный dialog шириной ровно 390, без скролла по X.
@@ -384,7 +377,6 @@ def test_filter_drawer_fits_viewport(browser, base_url, steps):
         context.close()
 
 
-@allure.story("Страница товара")
 @allure.severity(allure.severity_level.CRITICAL)
 def test_pdp_gallery_price_and_cta(browser, base_url, api_client: MedusaStoreClient, steps):
     """PDP при 390: hero-изображение, превью галереи, цена и CTA рендерятся, скролла нет.
@@ -432,7 +424,6 @@ def test_pdp_gallery_price_and_cta(browser, base_url, api_client: MedusaStoreCli
     assert not errors, f"pageerror на PDP {handle}: {errors[:3]}"
 
 
-@allure.story("Оформление заказа")
 @allure.severity(allure.severity_level.CRITICAL)
 @pytest.mark.checkout
 def test_e2e_35_guest_checkout_at_mobile_viewport(

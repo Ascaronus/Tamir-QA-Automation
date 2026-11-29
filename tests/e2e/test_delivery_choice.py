@@ -55,7 +55,7 @@ SHIPPING_FIELDS = (
     "shipping_methods.id,shipping_methods.amount,shipping_methods.shipping_option_id"
 )
 
-# подписи витрины, зафиксированные стэндом (не переводятся и не подгоняются)
+# подписи витрины, зафиксированные стендом (не переводятся и не подгоняются)
 LABEL_PICKUP = "Lično preuzimanje"
 LABEL_COURIER = "Dostava"
 
@@ -199,7 +199,7 @@ def _go_to_delivery_step(shop: Storefront, candidates: list[str], buyer: dict) -
 
     Берёт первый хэндл, ещё не занятый корзинами этого модуля. Количество не
     выставляет: витрина рисует счётчик PDP ``#product-quantity`` с ``disabled``
-    (замерено на стэнде), а во всех проходящих тестах репозитория позицию добавляют
+    (замерено на стенде), а во всех проходящих тестах репозитория позицию добавляют
     ``add_to_cart()`` без количества. Если позиция не появилась или добавление
     упало — остаток, скорее всего, обнулил чужой резерв, и берём следующего
     кандидата.
@@ -256,14 +256,13 @@ def _order_id_of(page) -> str:
     return page.url.rstrip("/").split("/")[-1]
 
 
-@allure.story("Список способов доставки")
 @allure.severity(allure.severity_level.CRITICAL)
 def test_e2e_37_delivery_options_in_ui_match_shipping_options_api(
     browser, base_url, steps, api_client: MedusaStoreClient
 ):
     """E2E-37.1. Способы доставки в UI == ``GET /store/shipping-options`` + выбор по умолчанию.
 
-    Замерено на стэнде: блок ``div.checkout-delivery-methods`` появляется только после
+    Замерено на стенде: блок ``div.checkout-delivery-methods`` появляется только после
     первого шага («Potvrdi adresu i prikaži dostavu»), в нём ровно два варианта —
     ``Lično preuzimanje — 0,00 RSD`` (отмечен по умолчанию, ``checked``) и
     ``Dostava — 0,00 RSD``. Их ``input[name=shipping][value]`` — ровно те же id, что
@@ -344,7 +343,6 @@ def test_e2e_37_delivery_options_in_ui_match_shipping_options_api(
     assert not errors, f"pageerror на шаге доставки: {errors[:3]}"
 
 
-@allure.story("Переключение способа доставки")
 @allure.severity(allure.severity_level.CRITICAL)
 def test_e2e_37_click_on_non_default_option_changes_cart_shipping(
     browser, base_url, steps, api_client: MedusaStoreClient
@@ -417,7 +415,6 @@ def test_e2e_37_click_on_non_default_option_changes_cart_shipping(
     assert not errors, f"pageerror на переключении доставки: {errors[:3]}"
 
 
-@allure.story("Доставка в заказе")
 @allure.severity(allure.severity_level.CRITICAL)
 def test_e2e_37_guest_order_keeps_delivery_chosen_by_clicks(
     browser, base_url, steps, api_client: MedusaStoreClient, admin_client: MedusaAdminClient
@@ -430,7 +427,7 @@ def test_e2e_37_guest_order_keeps_delivery_chosen_by_clicks(
     ``Plaćanje pri dostavi`` (``pp_system_default``). Подтверждение
     («Porudžbina je primljena», номер заказа) сверяется с ``GET /store/orders/{id}``:
     ``shipping_methods[0].shipping_option_id`` == выбранный в UI id, а
-    ``shipping_total`` — ``0``, потому что оба способа доставки на стэнде бесплатны.
+    ``shipping_total`` — ``0``, потому что оба способа доставки на стенде бесплатны.
 
     Заказ отменяется админ-API, незавершённые корзины соседних тестов снимает
     фикстура модуля.

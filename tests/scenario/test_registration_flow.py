@@ -67,7 +67,6 @@ def _registration_payload(email: str, challenge_id: str, code: str) -> dict:
     }
 
 
-@allure.story("Регистрация по коду из письма")
 @allure.severity(allure.severity_level.CRITICAL)
 def test_registration_end_to_end(api_client, mailbox, run_tag, steps):
     """Код приходит на почту, активация проходит, покупатель входит и получает приветствие."""
@@ -135,7 +134,6 @@ def test_registration_end_to_end(api_client, mailbox, run_tag, steps):
         )
 
 
-@allure.story("Регистрация по коду из письма")
 def test_registration_verify_rejects_wrong_code(api_client, run_tag, steps):
     """Неверный код подтверждения не активирует покупателя."""
     _skip_without_captcha_bypass()
@@ -164,7 +162,6 @@ def test_registration_verify_rejects_wrong_code(api_client, run_tag, steps):
         assert rejected.get("code") == "CODE_INVALID", f"код ошибки {rejected!r}, ожидался CODE_INVALID"
 
 
-@allure.story("Регистрация по коду из письма")
 def test_registration_start_requires_email(api_client, steps):
     """Пустой старт регистрации отбивается до создания challenge."""
     _skip_without_captcha_bypass()

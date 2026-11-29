@@ -122,7 +122,6 @@ def _dispose_customer(admin_client, email: str) -> str:
         return f"уборка покупателя не выполнена: {exc}"
 
 
-@allure.story("Сброс пароля по OTP-коду из письма")
 @allure.severity(allure.severity_level.CRITICAL)
 def test_password_reset_end_to_end(api_client, mailbox, admin_client, run_tag, steps):
     """OTP приходит, пароль меняется, повторный код мертв, вход новым работает."""
@@ -208,7 +207,6 @@ def test_password_reset_end_to_end(api_client, mailbox, admin_client, run_tag, s
             allure.attach(cleanup_note, "уборка покупателя", allure.attachment_type.TEXT)
 
 
-@allure.story("Сброс пароля по OTP-коду из письма")
 def test_password_reset_start_requires_captcha(api_client, steps):
     """``start`` без капчи не создаёт challenge — обход обязателен на обеих ветках."""
     _skip_without_captcha_bypass()
@@ -226,7 +224,6 @@ def test_password_reset_start_requires_captcha(api_client, steps):
         )
 
 
-@allure.story("Сброс пароля по OTP-коду из письма")
 def test_password_reset_unknown_email_sends_nothing(api_client, mailbox, run_tag, steps):
     """Несуществующая почта получает тот же 200, но письмо не уходит — антиперечисление."""
     _skip_without_captcha_bypass()

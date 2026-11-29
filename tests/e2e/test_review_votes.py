@@ -72,7 +72,6 @@ def _score_of_first_review(page) -> int:
     return int(page.locator(REVIEW_SCORE).first.inner_text().strip())
 
 
-@allure.story("Голосование в отзывах")
 @allure.severity(allure.severity_level.NORMAL)
 def test_guest_sees_login_links_instead_of_vote_buttons(page, steps, api_client: MedusaStoreClient):
     """Гостю вместо кнопок «за/против» показывают ссылки на вход."""
@@ -116,7 +115,6 @@ def test_guest_sees_login_links_instead_of_vote_buttons(page, steps, api_client:
         )
 
 
-@allure.story("Голосование в отзывах")
 @allure.severity(allure.severity_level.NORMAL)
 def test_logged_in_buyer_vote_changes_score_and_locks_buttons(logged_in_page, steps,
                                                               api_client: MedusaStoreClient):

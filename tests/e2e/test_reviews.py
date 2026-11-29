@@ -92,7 +92,6 @@ def _captcha_dialogs(page) -> str:
     return " | ".join(found)
 
 
-@allure.story("Блок отзывов в карточке товара")
 @allure.severity(allure.severity_level.NORMAL)
 def test_guest_reads_reviews_block(page, steps, api_client: MedusaStoreClient):
     """Гость видит отзывы и счётчик, но не форму написания отзыва."""
