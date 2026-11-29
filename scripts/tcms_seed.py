@@ -2,8 +2,8 @@
 """Заводит каталог Kiwi TCMS по автотестам репозитория.
 
 Каталог строится из самого pytest: collect по маркерам из `AREAS` (`e2e`,
-`scenario`, `smoke`, `api`, `seo`, `catalog`) даёт список кейсов, поэтому в TCMS не
-появляется ничего, чего нет в коде. Ключем связи
+`scenario`, `contract`, `smoke`, `api`, `seo`, `catalog`) даёт список кейсов, поэтому
+в TCMS не появляется ничего, чего нет в коде. Ключем связи
 служит `script` = pytest nodeid (например
 `tests/smoke/test_storefront_health.py::test_robots_txt_is_available`) — по нему
 кейсы находятся при повторном запуске.
@@ -68,10 +68,12 @@ LEGACY_RUN_SUMMARIES = ("Staging Smoke — базовый прогон",)
 
 #: маркер pytest -> (категория в TCMS, приоритет)
 #: порядок важен: у теста может быть несколько маркеров, выигрывает первый из списка,
-#: поэтому сценарии (e2e/scenario) важнее smoke/api-проверок того же теста
+#: поэтому сценарии (e2e/scenario) важнее smoke/api-проверок того же теста, а
+#: контракты ответов (contract) важнее общей api-проверки того же маршрута
 AREAS: dict[str, tuple[str, str]] = {
     "e2e": ("User Journeys E2E", "P1"),
     "scenario": ("Checkout Scenarios", "P1"),
+    "contract": ("Store API Contracts", "P2"),
     "smoke": ("Storefront Smoke", "P2"),
     "api": ("Medusa API", "P3"),
     "seo": ("Storefront SEO", "P2"),
