@@ -9,7 +9,11 @@
 
 from __future__ import annotations
 
+import pytest
+
 from qa.medusa_admin import MedusaAdminClient, keep_emails
+
+pytestmark = pytest.mark.unit
 
 STAGING_ACCOUNT = {"id": "cus_staging", "email": "qa-e2e-20261124@example.com"}
 RUN_CUSTOMER = {"id": "cus_run", "email": "qa-20261124T120000@example.com"}

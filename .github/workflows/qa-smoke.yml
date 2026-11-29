@@ -66,6 +66,14 @@ jobs:
     env:
       # Значения — только в GitHub Actions secrets; здесь лишь имена переменных.
       MEDUSA_PUBLISHABLE_API_KEY: ${{ secrets.MEDUSA_PUBLISHABLE_API_KEY }}
+      # Профиль покупателя стенда нужен api-проверкам вишлиста
+      # (tests/api/test_wishlist_api.py): без этих переменных fixture buyer_token
+      # честно скипает весь вишлист. Вход ограничен пятью попытками в час,
+      # фикстура делает один вход на прогон и скипается на 429; smoke- и
+      # e2e-прогон стоят в очереди на одном раннере последовательно, поэтому
+      # лимит не превышается.
+      QA_WEB_EMAIL: ${{ secrets.QA_WEB_EMAIL }}
+      QA_WEB_PASSWORD: ${{ secrets.QA_WEB_PASSWORD }}
       # Каталог и результаты в Kiwi TCMS ведёт job qa-report (он же видит шаги
       # e2e-прогона), поэтому секретов TCMS здесь нет. Путь файла шагов фиксим
       # явно: его же указывают сидингу и синхронизации в qa-report.
