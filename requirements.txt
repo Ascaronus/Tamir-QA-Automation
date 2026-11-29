@@ -5,7 +5,9 @@ allure-pytest>=2.16.2
 python-dotenv>=1.2.4
 PyYAML>=6.0.4
 Pillow>=11.0
+pydantic>=2
 
 # Интеграция с Kiwi TCMS (https://tcms.tamir.rs) идёт через JSON-RPC 2.0
 # (POST /json-rpc/) и собственный клиент qa/tcms.py; kiwitcms-pytest-plugin не
-# подключаем. PyYAML используется для тестовых данных и конфигов.
+# подключаем. PyYAML используется для тестовых данных и конфигов. pydantic v2
+# — схемы ответов store API в пакете tests/contracts (маркер contract).
