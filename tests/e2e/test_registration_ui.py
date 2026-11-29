@@ -43,9 +43,13 @@
 Ретранслятор ходит через ``QaHttpClient``, поэтому его ``start`` стоит в общей
 очереди троттлера (``qa/rate_limit.py``) и сам повторяет после ``429`` по
 IP-лимита: очередь переживает перезапуск jobs, потому что журнал — файл. Если
-даже после повторов пришёл ``429``, кейс валится с именем причины (журнал
-ретранслятора), а не молчаливым таймаутом ``wait_for_selector`` — экран кода
-при лимите не появится.
+даже после повторов пришёл не ``200`` (``429``, ``4xx``/``5xx`` или сетевой
+промах ретранслятора), кейс валится с именем причины, а не молчаливым таймаутом
+``wait_for_selector`` — экран кода при ошибке на ``start`` не появится. Журнал
+ретранслятора (статус и тело каждого ответа) и скриншот витрины по таймауту
+прикладываются к Allure: без них в ``*-result.json`` только трейс Playwright,
+и причину красного прогона восстанавливать нечем (урок прогона 114, где
+E2E-33 упал «вслепую» дважды подряд).
 """
 
 from __future__ import annotations
@@ -56,8 +60,10 @@ import time
 import uuid
 from urllib.parse import parse_qs, urlsplit
 
+import allure
 import pytest
 from playwright.sync_api import Error as PlaywrightError
+from playwright.sync_api import TimeoutError as PlaywrightTimeoutError
 from playwright.sync_api import expect
 
 from qa.http import QaHttpClient, captcha_bypass_token, with_captcha_bypass
@@ -177,10 +183,10 @@ def _relay_registration_requests(page, config) -> dict[str, str]:
     добирается до ``challenge_id``. Куки из ответов добавляются в контекст
     браузера — остальное витрина делает сам, запросы-то настоящие.
 
-    Возвращает журнал ретранслятора: кейс проверяет его после ожидания экрана
-    кода, потому что из обработчика ``page.route`` нельзя «уронить» тест —
-    исключение перехватывает сам Playwright, и на выходе был бы только
-    таймаут ``wait_for_selector`` без объяснения.
+    Возвращает журнал ретранслятора: кейс проверяет его и по таймауту ожидания
+    экрана кода, и после него, потому что из обработчика ``page.route`` нельзя
+    «уронить» тест — исключение перехватывает сам Playwright, и на выходе был бы
+    только таймаут ``wait_for_selector`` без объяснения.
     """
     api_http = QaHttpClient(config.api_url)
     cookie_domain = urlsplit(config.web_url).hostname or "test.tamir.rs"
@@ -221,18 +227,28 @@ def _relay_registration_requests(page, config) -> dict[str, str]:
                 for name, value in upstream.headers.items()
                 if name.lower() not in _HOP_HEADERS and name.lower() != "set-cookie"
             }
+            line = f"{segment}: {upstream.status_code} {upstream.text[:160]}"
+            relay_log["responses"] = f"{relay_log.get('responses', '')}{line}\n"
             if upstream.status_code == 429:
                 # Сюда доходит только упёршийся в лимит стенда: очередь и повторы
                 # после IP-лимита делает троттлер в ``qa.http``. Ответ отдаётся
                 # витрине как есть (она покажет alert), а причину записываем в
                 # журнал — кейс назовёт её сам, иначе тест выглядел бы как
                 # молчаливый таймаут ``wait_for_selector``.
-                relay_log["throttled"] = f"{segment}: 429 {upstream.text[:160]}"
+                relay_log["throttled"] = line
+            elif upstream.status_code >= 400 and segment == "start":
+                # Экран кода витрина показывает только после ``200`` на ``start``,
+                # поэтому любой ``4xx``/``5xx`` на ``start`` — уже готовая причина
+                # таймаута (``CAPTCHA_FAILED``, ``500``...). Ошибки ``verify`` —
+                # проверяемое поведение (E2E-33 ждёт именно ошибку), они ждут
+                # только в журнале ответов.
+                relay_log["start_failed"] = line
             # И start, и verify — голый JSON бэкенда как есть: витрина сама
             # решает, что показывать (экран кода при 200, alert при 4xx).
             route.fulfill(status=upstream.status_code, headers=headers or None,
                           body=upstream.content)
         except Exception as exc:  # сетевой промах бэкенда — честная 502, не вешаем витрину
+            relay_log["relay_error"] = f"{segment}: {exc}"
             route.fulfill(status=502, content_type="application/json",
                           body=json.dumps({"error": f"qa relay failed: {exc}"}))
 
@@ -240,28 +256,61 @@ def _relay_registration_requests(page, config) -> dict[str, str]:
     return relay_log
 
 
-def _assert_relay_not_throttled(relay_log: dict[str, str]) -> None:
-    """Назвать причину красным, если стенд всё же ответил ``429`` по лимиту.
+def _attach_relay_log(relay_log: dict[str, str]) -> None:
+    """Повесить журнал ретранслятора на шаг Allure.
 
-    Проверка делается после ожидания экрана кода: очередь троттлера и его
-    повторы обычно не доводят до ``429``, но если часовое окно ``start`` на IP
-    израсходовано другим прогоном, кейс обязан назвать это прямо, а не
-    «таймаутом ``wait_for_selector``».
+    Без него в ``*-result.json`` только трейс Playwright: ни статуса ``start``,
+    ни тела ответа — следующий прогон повторяет тот же слепой красный
+    (прогон 114, E2E-33).
     """
+    body = "\n".join(f"{key}: {value}" for key, value in relay_log.items())
+    allure.attach(body or "журнал пуст: до бэкенда не дошло ни одного запроса",
+                  "журнал ретранслятора registration", allure.attachment_type.TEXT)
+
+
+def _assert_relay_ok(relay_log: dict[str, str]) -> None:
+    """Назвать причину красным, если бэкенд ответил не ``200`` на ``start``.
+
+    Вызывается и по таймауту ожидания экрана кода, и после успешного ожидания:
+    очередь троттлера и его повторы обычно не доводят до ``429``, но если
+    часовое окно ``start`` на IP израсходовано другим прогоном, кейс обязан
+    назвать это прямо, а не «таймаутом ``wait_for_selector``». Тот же смысл для
+    любой другой ошибки на ``start`` — экран кода после неё не появляется.
+    """
+    _attach_relay_log(relay_log)
     if "throttled" in relay_log:
         pytest.fail(
             "витрина получила 429 от лимита стартов регистрации ("
             f"{relay_log['throttled']}): часовое окно start на IP исчерпано — "
             "см. qa/rate_limit.py и журнал троттлера"
         )
+    if "start_failed" in relay_log:
+        pytest.fail(f"стенд ответил ошибкой на start — экрана кода не будет: "
+                    f"{relay_log['start_failed']}")
+    if "relay_error" in relay_log:
+        pytest.fail(f"ретранслятор не смог дойти до бэкенда: {relay_log['relay_error']}")
 
 
-def _pass_captcha_gate(page, store: Storefront) -> None:
+def _attach_page_screenshot(page) -> None:
+    """Скриншот витрины на момент таймаута — что именно на ней было."""
+    try:
+        allure.attach(page.screenshot(), "витрина на момент таймаута экрана кода",
+                      allure.attachment_type.PNG)
+    except Exception:
+        pass  # скриншот — диагностика, а не смысл проверки
+
+
+def _pass_captcha_gate(page, store: Storefront, relay_log: dict[str, str]) -> None:
     """Дождаться модалки капчи, вызвать ``callback`` заглушки, увидеть экран кода.
 
     Экран ищется по тексту (``CODE_SENT_RE``), а не по URL: роутинг
     ``/rs/nalog/registracija`` на стенде чувствителен к rewrite (урок
     ``test_registration_gate.py``).
+
+    Если экран кода не появился, к моменту таймаута ``start`` уже отработан —
+    поэтому сначала прикладываем скриншот и журнал ретранслятора, а если
+    журнал объясняет причину (``429``/``4xx``/``5xx`` на ``start``), падаем с
+    ней, а не с «голым» таймаутом Playwright.
     """
     gate = store.wait_for_captcha_gate()
     assert gate, "модалка «Bezbednosna provera» так и не появилась"
@@ -271,7 +320,12 @@ def _pass_captcha_gate(page, store: Storefront) -> None:
                       STUB_TURNSTILE_TOKEN)
     except PlaywrightError:
         pass  # submit мог успеть унести execution context
-    page.wait_for_selector(OTP_INPUT, timeout=20_000)
+    try:
+        page.wait_for_selector(OTP_INPUT, timeout=20_000)
+    except PlaywrightTimeoutError:
+        _attach_page_screenshot(page)
+        _assert_relay_ok(relay_log)  # назовёт 429/4xx/5xx start, если он был
+        raise
     expect(page.get_by_text(CODE_SENT_RE).first).to_be_visible(timeout=10_000)
 
 
@@ -317,8 +371,8 @@ def test_e2e_32_registration_success(page, config, admin_client, mailbox, steps)
         store.goto_register()
         _fill_registration_form(page, email)
         store.submit_registration()
-        _pass_captcha_gate(page, store)
-        _assert_relay_not_throttled(relay_log)
+        _pass_captcha_gate(page, store, relay_log)
+        _assert_relay_ok(relay_log)
 
     with steps("прочитать код из письма в Mailpit", "шестизначный код"):
         try:
@@ -370,8 +424,8 @@ def test_e2e_33_registration_wrong_otp(page, config, admin_client, steps):
         store.goto_register()
         _fill_registration_form(page, email)
         store.submit_registration()
-        _pass_captcha_gate(page, store)
-        _assert_relay_not_throttled(relay_log)
+        _pass_captcha_gate(page, store, relay_log)
+        _assert_relay_ok(relay_log)
 
     with steps("ввести неверный код", "role=alert с ошибкой на том же экране"):
         page.fill(OTP_INPUT, "000000")
