@@ -43,6 +43,7 @@ self-hosted runner** (`tamir-qa`), потому что Mailpit наружу не
 | `unit` | `tests/unit/` | никуда, офлайн | guard по хостам, парсеры `qa/seo.py`, HTTP-клиент, индекс прогонов, правила уборки, клиент TCMS |
 | `smoke` | `tests/smoke/` | витрина | доступность витрины: `robots.txt`, `sitemap.xml`, `/rs`, редирект корня |
 | `api` | `tests/api/` | Medusa API | поведение `x-publishable-api-key`, состав полей заказа, сценарий оформления заказа через API, контракты поиска, избранного и картинок в чате |
+| `contract` | `tests/contracts/` | Medusa API | consumer-driven контракты ответов `test-api.tamir.rs/store/**` — pydantic-схемы, описанные по замерам сборки Medusa 2.13.6 (регионы, товары, коллекции, варианты, `shipping-options`, корзина, publishable-ключ) |
 | `seo` | `tests/seo/` | витрина | один контроль: non-prod закрыт от индексации (`X-Robots-Tag: noindex` или запрет в `robots.txt`) — см. [TEST-PLAN.md](TEST-PLAN.md), §13.1 |
 | `catalog` | `tests/catalog/`, часть `tests/e2e/` | витрина | витрина каталога отвечает и содержит заголовок; список, счётчик, цена, поиск, карточка товара, SSR корзины и оформления, локализация `sr`/`en`; браузерные проверки витрины (поиск, мобильный вьюпорт, админка) несут `catalog` вместе с `e2e` |
 | `e2e` | `tests/e2e/` | витрина + Medusa admin | браузерные пути покупателя (гость, шлюз регистрации, стендовый аккаунт) и отмена заказа админкой; поверхности витрины (каталог, фильтры, поиск, карточка, избранное, отзывы, чат с картинками) и мобильный вьюпорт 390×844; read-only проверки админки Medusa (`/app` на хосте API) |
@@ -54,7 +55,7 @@ self-hosted runner** (`tamir-qa`), потому что Mailpit наружу не
 
 ```bash
 pytest -m unit                                       # job qa-unit
-pytest -m "(unit or smoke or api or seo or catalog) and not (scenario or e2e)"  # job qa-smoke
+pytest -m "(unit or smoke or api or seo or catalog or contract) and not (scenario or e2e)"  # job qa-smoke
 pytest -m "e2e or scenario"                          # job qa-e2e
 pytest -m tcms                                       # job qa-tcms
 ```

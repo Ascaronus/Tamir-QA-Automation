@@ -34,14 +34,15 @@ uv run pytest
 Если активировать окружение (`source .venv/bin/activate`), команды выглядят
 проще: `playwright install chromium` и `pytest`.
 
-Выборочный запуск по маркерам (`unit`, `smoke`, `api`, `seo`, `catalog`, `e2e`,
-`scenario`, `checkout`, `tcms` — они объявлены в `pytest.ini`):
+Выборочный запуск по маркерам (`unit`, `smoke`, `api`, `contract`, `seo`, `catalog`,
+`e2e`, `scenario`, `checkout`, `tcms` — они объявлены в `pytest.ini`):
 
 ```bash
-pytest -m "(unit or smoke or api or seo or catalog) and not (scenario or e2e)"  # как в job qa-smoke
+pytest -m "(unit or smoke or api or seo or catalog or contract) and not (scenario or e2e)"  # как в job qa-smoke
 pytest -m "e2e or scenario"                         # как в job qa-e2e
 pytest -m smoke                  # только витрина
 pytest -m api                    # только Medusa API (в том числе сценарии оформления)
+pytest -m contract               # контракты ответов store API (pydantic-схемы)
 pytest -m seo                    # закрытие стенда от индексации
 pytest -m catalog                # поведение витрины: каталог, карточка, корзина, локализация
 pytest -m e2e                    # браузерные пути покупателя
@@ -121,8 +122,8 @@ Allure-результаты складываются в `.tmp/allure-results` (�
   (`tests/api/test_chat_images.py`), и сценарии саморегистрации, сброса пароля и
   отзыва покупателя (`tests/scenario/`, маркеры `scenario` + `api`).
 - **CI:** `qa-unit` (GitHub-hosted, на pull request, `-m unit`) → `qa-smoke`
-  (self-hosted runner на staging, `-m "(unit or smoke or api or seo or catalog) and
-  not (scenario or e2e)"`) → `qa-e2e` (self-hosted, `-m "e2e or scenario"`, и уборка
+  (self-hosted runner на staging, `-m "(unit or smoke or api or seo or catalog or
+  contract) and not (scenario or e2e)"`) → `qa-e2e` (self-hosted, `-m "e2e or scenario"`, и уборка
   тестовых данных после него) → `qa-report` (GitHub-hosted, там есть Java: общий
   Allure-отчёт, сидинг каталога Kiwi TCMS и перенос результатов) → `qa-tcms`
   (GitHub-hosted, `-m tcms`, проверки интеграции с Kiwi TCMS) → `qa-publish`
@@ -132,7 +133,7 @@ Allure-результаты складываются в `.tmp/allure-results` (�
   читающие проверки (`pytest -m tcms`). Seed и sync выполняются в CI на прогонах
   `main` в джобе `qa-report`, куда стекаются результаты обоих прогонов — и `qa-smoke`,
   и `qa-e2e`. В каталог TCMS попадают только тесты пользовательских сценариев
-  (125 из 269): что именно и почему, описано в `docs/TCMS.md`.
+  (147 из 291): что именно и почему, описано в `docs/TCMS.md`.
 
 ## Структура
 
@@ -150,6 +151,8 @@ tests/
                у части файлов ещё маркер `catalog` — они идут в каталог TCMS)
   seo/         закрытие non-prod от индексации (маркер `seo`)
   catalog/     поведение витрины: каталог, карточка, корзина, локализация (`catalog`)
+  contracts/   consumer-driven контракты ответов store API: pydantic-схемы Medusa 2.13.6
+               и тесты CONTRACT-01…10 (маркер `contract`)
   unit/        чистые юнит-проверки guard'а, парсеров, HTTP-клиента и клиента TCMS
 docs/          окружения, план тестирования, отчётность, Kiwi TCMS, находки
 ```
