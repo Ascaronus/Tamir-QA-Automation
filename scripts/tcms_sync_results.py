@@ -7,7 +7,9 @@
 (= pytest nodeid, который в каталог кладёт ``tcms_seed.py``), и в тестовом прогоне
 создаётся или обновляется исполнение: ``TestExecution.create`` /
 ``TestExecution.update`` — в TCMS 17 это единственный путь (``TestCaseRun.*``
-удалены в 15.3).
+удалены в 15.3).  Nodeid собираем из Allure-меток в двух формах: с классом
+(``subSuite``) и без него — ``tcms_seed.py`` пишет сырой nodeid, у теста в классе
+там есть ``::TestXUi::``, а в имени Allure класса нет.
 
 Ссылка на Allure-отчёт добавляется через ``TestExecution.add_link``, чтобы из
 карточки исполнения было видно лог и скриншоты.
@@ -85,16 +87,41 @@ def load_results(results_dir: Path) -> list[dict[str, Any]]:
     return list(latest.values())
 
 
-def script_of(result: dict[str, Any]) -> str:
-    """Восстанавливает pytest nodeid из Allure labels: label ``package`` + имя."""
-    package = next(
-        (lb["value"] for lb in result.get("labels", []) if lb.get("name") == "package"),
-        "",
-    )
+def scripts_of(result: dict[str, Any]) -> list[str]:
+    """Восстанавливает pytest nodeid из Allure labels, от самого точного к общему.
+
+    ``tcms_seed.py`` кладёт в ``script`` сырой nodeid из ``pytest --collect-only``:
+    у теста в классе это ``tests/e2e/test_x.py::TestXUi::test_y[chromium]``.  В
+    Allure имя теста — ``test_y[chromium]`` (параметры есть, класса нет), а класс
+    лежит отдельной label ``subSuite``.  Поэтому возвращаем два варианта: с классом
+    и без.  Только ``package`` + имя давали промах на всех классовых тестах: их
+    исполнения вечно висели бы IDLE, даже когда тест зелёный в отчёте.
+    """
+    labels = {lb.get("name"): lb.get("value", "") for lb in result.get("labels", [])}
+    package = labels.get("package") or ""
+    suite = labels.get("subSuite") or ""
     name = result.get("name") or ""
     if not package or not name:
-        return ""
-    return f"{package.replace('.', '/')}.py::{name}"
+        return []
+    module = f"{package.replace('.', '/')}.py"
+    candidates = []
+    if suite:
+        candidates.append(f"{module}::{suite}::{name}")
+    candidates.append(f"{module}::{name}")
+    return candidates
+
+
+def match_case(client: TcmsClient, candidates: list[str]) -> tuple[dict[str, Any] | None, str]:
+    """Кейс каталога, чьё ``script`` совпало с кандидатом, и сам этот nodeid.
+
+    nodeid возвращаем, а не берём ``candidates[0]``: по нему потом ищем шаги прогона
+    в ``.tmp/steps.json``, а они ключуются полным nodeid — с классом.
+    """
+    for script in candidates:
+        case = client.find("TestCase", script__exact=script)
+        if case is not None:
+            return case, script
+    return None, ""
 
 
 def latest_text_version(client: TcmsClient, case_id: int) -> int:
@@ -181,11 +208,7 @@ def main() -> int:
     created = updated = linked = unmapped = 0
     texts = 0
     for result in results:
-        script = script_of(result)
-        if not script:
-            unmapped += 1
-            continue
-        case = client.find("TestCase", script__exact=script)
+        case, script = match_case(client, scripts_of(result))
         if case is None:
             # теста нет в каталоге: либо он не помечен smoke/api, либо это
             # собственная проверка интеграции с TCMS
