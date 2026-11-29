@@ -98,6 +98,11 @@ def test_paths_normalize_to_forward_slashes() -> None:
 
     assert file_key(_Item()) == "tests/e2e/test_admin.py"
 
+    class _UnixItem:
+        location = ("./tests/e2e/test_admin.py", 12, "test_admin")
+
+    assert file_key(_UnixItem()) == "tests/e2e/test_admin.py"
+
 
 def test_labels_for_a_known_test_file() -> None:
     """Собранный тест получает вкладку и историю своего файла."""

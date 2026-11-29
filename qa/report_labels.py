@@ -198,9 +198,14 @@ STORY_BY_FILE: dict[str, str] = {
 
 
 def file_key(item: Any) -> str:
-    """Путь к файлу теста так, как он записан в реестре (через прямой слэш)."""
+    """Путь к файлу теста так, как он записан в реестре (через прямой слэш).
 
-    return Path(str(item.location[0])).as_posix()
+    ``item.location[0]`` приходит с разделителями текущей ОС: на Windows это
+    обратные слеши, и на Linux ``Path`` не считает их разделителями. Поэтому
+    слеши подменяем строкой, а ``as_posix`` убирает остальное (``./``, повторы).
+    """
+
+    return Path(str(item.location[0]).replace("\\", "/")).as_posix()
 
 
 def feature_for(item: Any) -> str:
