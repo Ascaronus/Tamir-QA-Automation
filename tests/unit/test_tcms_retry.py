@@ -16,6 +16,8 @@ from qa.tcms import (
     TcmsUnavailable,
 )
 
+pytestmark = pytest.mark.unit
+
 TCMS_URL = "https://tcms.tamir.rs"
 
 

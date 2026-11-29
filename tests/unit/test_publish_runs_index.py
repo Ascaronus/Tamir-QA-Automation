@@ -16,6 +16,8 @@ import pytest
 
 from qa.publish_runs_index import build_entry, load_existing, main, merge_entries
 
+pytestmark = pytest.mark.unit
+
 
 def _entry(run_number: int, status: str = "success") -> dict:
     return {"run_number": run_number, "status": status, "commit": "deadbeef"}
