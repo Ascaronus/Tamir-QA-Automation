@@ -106,9 +106,11 @@ Allure-результаты складываются в `.tmp/allure-results` (�
   - путь гостя: каталог → карточка товара → корзина → двухшаговое оформление →
     страница заказа → отмена заказа админкой (`tests/e2e/test_guest_shop_journey.py`);
   - путь зарегистрированного покупателя: вход готового тестового аккаунта, заказ со
-    страницы товара, отмена — `tests/e2e/test_registered_customer_journey.py`; сама
-    регистрация покрыта только до шага с капчей (Cloudflare Turnstile не выдаёт
-    токен headless-браузеру, см. `docs/FINDINGS-frontend-backend.md`);
+    страницы товара, отмена — `tests/e2e/test_registered_customer_journey.py`;
+    саморегистрация по UI покрыта E2E-32…E2E-34 (`tests/e2e/test_registration_ui.py`):
+    капчу Cloudflare Turnstile headless-браузер не проходит, поэтому форма отправляется
+    с QA-полем обхода `_qa_captcha_bypass`, а E2E-2 остаётся проверкой того, что без
+    обхода шлюз держит;
   - поверхности витрины сверх покупки: фильтры, сортировка и страница каталога,
     поиск из шапки, содержимое карточки товара, избранное, отзывы и голоса за них,
     кабинет (профиль, повтор заказа), переключатель языка, cookie-баннер, чат TAMIR
@@ -126,14 +128,16 @@ Allure-результаты складываются в `.tmp/allure-results` (�
   contract) and not (scenario or e2e)"`) → `qa-e2e` (self-hosted, `-m "e2e or scenario"`, и уборка
   тестовых данных после него) → `qa-report` (GitHub-hosted, там есть Java: общий
   Allure-отчёт, сидинг каталога Kiwi TCMS и перенос результатов) → `qa-tcms`
-  (GitHub-hosted, `-m tcms`, проверки интеграции с Kiwi TCMS) → `qa-publish`
-  (выкладывает отчёт в каталог отчётов на staging).
+  (GitHub-hosted, `-m tcms`, проверки интеграции с Kiwi TCMS) → `qa-report-final`
+  (GitHub-hosted, пересобирает отчёт из результатов `qa-smoke`, `qa-e2e` и `qa-tcms`,
+  артефакт `allure-report-final`) → `qa-publish` (берёт `allure-report-final` и
+  выкладывает отчёт в каталог отчётов на staging).
 - **Kiwi TCMS:** JSON-RPC-клиент, сидинг каталога и синхронизация результатов из
   Allure в тестовый прогон (`scripts/tcms_seed.py`, `scripts/tcms_sync_results.py`),
   читающие проверки (`pytest -m tcms`). Seed и sync выполняются в CI на прогонах
   `main` в джобе `qa-report`, куда стекаются результаты обоих прогонов — и `qa-smoke`,
   и `qa-e2e`. В каталог TCMS попадают только тесты пользовательских сценариев
-  (147 из 291): что именно и почему, описано в `docs/TCMS.md`.
+  (147 из 298): что именно и почему, описано в `docs/TCMS.md`.
 
 ## Структура
 
@@ -141,14 +145,19 @@ Allure-результаты складываются в `.tmp/allure-results` (�
 qa/            конфигурация, HTTP-клиент, обёртки витринного и админского API,
                клиент Kiwi TCMS, перехватчик почты, правила витрины, шаги тестов
   seo.py       парсеры `robots.txt`, `X-Robots-Tag` и `<meta name=robots>`
+  reviews.py   покупатели и отзывы для сценариев: регистрация с обходом капчи,
+               публикация отзыва, состояние модерации, soft-delete
   ui.py        правила поиска элементов на витрине (роли, подписи-регулярки)
   steps.py     fixture `steps`: текст шагов уходит в Allure и в Kiwi TCMS
 scripts/       сидинг каталога Kiwi TCMS, перенос результатов в TCMS, уборка QA-данных
 tests/
   smoke/       read-only проверки доступности витрины
-  api/         контракты Medusa API, сценарии оформления, проверки Kiwi TCMS (`tcms`)
+  api/         контракты Medusa API, сценарии оформления, модерация отзыва,
+               проверки Kiwi TCMS (`tcms`)
   e2e/         браузерные пути покупателя и поверхности витрины (`e2e`, `checkout`,
                у части файлов ещё маркер `catalog` — они идут в каталог TCMS)
+  scenario/    пользовательские сценарии через API: саморегистрация, сброс пароля,
+               отзыв покупателя (маркеры `scenario` + `api`)
   seo/         закрытие non-prod от индексации (маркер `seo`)
   catalog/     поведение витрины: каталог, карточка, корзина, локализация (`catalog`)
   contracts/   consumer-driven контракты ответов store API: pydantic-схемы Medusa 2.13.6

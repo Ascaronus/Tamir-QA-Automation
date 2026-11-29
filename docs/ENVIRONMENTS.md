@@ -95,13 +95,13 @@ staging), а `tamir.rs`, `www.tamir.rs`, `api.tamir.rs` — нет. Контра
 
 | Особенность | Что с этим делают тесты |
 | --- | --- |
-| корзина через store API читается только READ-эндпоинтами: `GET /admin/carts` и `DELETE /store/carts/{id}` отвечают 404 | позиции снимают `DELETE /store/carts/{id}/line-items/{line_id}` — иначе позиция держит резерв на складе стэнда |
+| корзина через store API читается только READ-эндпоинтами: `GET /admin/carts` и `DELETE /store/carts/{id}` отвечают 404 | позиции снимают `DELETE /store/carts/{id}/line-items/{line_id}` — иначе позиция держит резерв на складе стенда |
 | `customer_id` у заказа через store API не читается: `fields=customer_id` даёт `[]` | связь «покупатель ↔ заказ» устанавливают по e-mail покупателя |
 | `quantity_available` витрина не отдаёт (всегда `0`) | остаток берут из `GET /admin/variants/{id}/inventory`, а «товар кончился» проверяют как ответ сервера на превышение количества |
 | форма логина использует `input[name="email password"]` | селектор собран в `qa/ui.py`, менять URL при проверке нельзя — маршруты англоязычные, а адрес в строке может остаться «старым» |
 | счётчики «0/8» в корзине — это максимум по позиции, а не количество | тесты читают пару «количество / доступный максимум», а не одно число |
 | `POST /store/carts/{id}/complete` возвращает `metadata: null` | заказ дочитывается по `display_id`, и уже там виден `metadata.qa_run` |
-| на стэнде лимит «не более 5 входов в час» | браузерные тесты входят один раз за прогон, стендовый аккаунт E2E-3 не удаляется |
+| на стенде лимит «не более 5 входов в час» | браузерные тесты входят один раз за прогон, стендовый аккаунт E2E-3 не удаляется |
 
 ## Переменные и секреты
 
@@ -112,10 +112,11 @@ staging), а `tamir.rs`, `www.tamir.rs`, `api.tamir.rs` — нет. Контра
 | Переменная | Зачем | Без неё |
 | --- | --- | --- |
 | `QA_WEB_EMAIL`, `QA_WEB_PASSWORD` | стендовый покупатель для браузерного пути E2E-3 | `test_registered_customer_journey.py` скипается |
+| `QA_CAPTCHA_BYPASS_TOKEN` | QA-обход Turnstile на стенде: поле в теле запроса `_qa_captcha_bypass` (`qa/http.py`), принимают только хосты `test.tamir.rs` / `test-api.tamir.rs` | E2E-32…E2E-34 и сценарии с саморегистрацией (S3-3, S1-7) скипаются |
 | `MAILPIT_URL` | адрес Mailpit (`http://192.168.1.143:8025`) | проверки почты скипаются |
 | `MAILPIT_USER`, `MAILPIT_PASSWORD` | HTTP Basic доступ к API Mailpit | то же |
 | `MEDUSA_ADMIN_EMAIL`, `MEDUSA_ADMIN_PASSWORD` | доступ к admin-API (отмена заказов, уборка) | `admin_client` скипается, сценарии без отмены не идут |
-| `MEDUSA_PUBLISHABLE_API_KEY` | публичный ключ витринного API стэнда | часть api-проверок скипается |
+| `MEDUSA_PUBLISHABLE_API_KEY` | публичный ключ витринного API стенда | часть api-проверок скипается |
 | `TCMS_URL`, `TCMS_USER`, `TCMS_PASSWORD` | Kiwi TCMS | перенос результатов в TCMS не выполняется |
 | `WEB_URL`, `API_URL`, `REPORTS_URL`, `QA_ENV`, `QA_IS_PRODUCTION` | адреса и режим окружения | берутся значения по умолчанию из `qa/config.py` |
 | `QA_EMAIL_DOMAIN` | домен тестовых почт | по умолчанию `example.com` |
@@ -140,13 +141,13 @@ staging), а `tamir.rs`, `www.tamir.rs`, `api.tamir.rs` — нет. Контра
 
 ## Про Mailpit
 
-Mailpit — почтовый перехватчик стэнда: вся почта, которую отправляет витрина и
+Mailpit — почтовый перехватчик стенда: вся почта, которую отправляет витрина и
 Medusa (коды регистрации, письма о заказах), попадает в него, а не реальным
 получателям. Веб-интерфейс и API — `http://192.168.1.143:8025`, доступен **только
 внутри локальной сети staging-хоста**, поэтому обращения к нему возможны
 исключительно из шагов, которые выполняются на self-hosted runner (`qa-smoke`,
-`qa-e2e`). В GitHub-hosted джобе (`qa-unit`, `qa-report`) такие запросы физически не
-пройдут, и мы их там не делаем.
+`qa-e2e`, `qa-publish`). В GitHub-hosted джобе (`qa-unit`, `qa-tcms`, `qa-report`,
+`qa-report-final`) такие запросы физически не пройдут, и мы их там не делаем.
 
 Клиент — `qa/mailbox.py`. Доступ к HTTP API защищён Basic auth (отсюда
 `MAILPIT_USER`/`MAILPIT_PASSWORD`), эндпоинты:

@@ -290,7 +290,7 @@ python3 qa/publish_runs_index.py \
 | `MEDUSA_ADMIN_EMAIL`, `MEDUSA_ADMIN_PASSWORD` | `qa-e2e`: отмена заказов админкой и уборка данных |
 | `MAILPIT_URL`, `MAILPIT_USER`, `MAILPIT_PASSWORD` | `qa-e2e`: чтение тестовой почты (доступно только из локальной сети стенда) |
 | `QA_WEB_EMAIL`, `QA_WEB_PASSWORD` | `qa-e2e`: учётка постоянного тестового покупателя на стенде (регистрация закрыта Turnstile, см. [FINDINGS-frontend-backend.md](FINDINGS-frontend-backend.md)) |
-| `QA_CAPTCHA_BYPASS_TOKEN` | `qa-e2e`: обход Turnstile на стенде (заголовок `x-qa-captcha-bypass`; продукт понимает его только для хостов `test.tamir.rs` / `test-api.tamir.rs`) |
+| `QA_CAPTCHA_BYPASS_TOKEN` | `qa-e2e`: QA-обход Turnstile на стенде — поле в теле запроса `_qa_captcha_bypass` (`qa/http.py`); продукт принимает его только для хостов `test.tamir.rs` / `test-api.tamir.rs` |
 | `TCMS_URL`, `TCMS_USER`, `TCMS_PASSWORD` | `qa-report`: сидинг каталога и перенос результатов в Kiwi TCMS; `qa-tcms`: проверки интеграции (`-m tcms`) |
 | `vars.WEB_URL`, `vars.API_URL` | `qa-e2e`: адреса стенда (конфигурационные переменные, не секреты) |
 
@@ -341,9 +341,9 @@ python3 qa/publish_runs_index.py \
   `MAILPIT_USER` и `MAILPIT_PASSWORD` в репозитории заведены, и сценарии
   регистрации и восстановления пароля (S3-1, S3-2) читают коды из API Mailpit.
   При этом Mailpit не публикуется за пределы локальной сети стенда, поэтому
-  почтовые проверки доступны только self-hosted раннеру, а успешная регистрация
-  в браузере по-прежнему не покрыта: E2E-2 проверяет только шлюз Turnstile,
-  сама регистрация идёт через API (см. [TEST-PLAN.md](TEST-PLAN.md), §14.1).
+  почтовые проверки доступны только self-hosted раннеру. Успешная регистрация
+  в браузере закрыта E2E-32…E2E-34: форма отправляется с QA-полем обхода
+  `_qa_captcha_bypass`, а E2E-2 по-прежнему следит, что без обхода шлюз держит (см. [TEST-PLAN.md](TEST-PLAN.md), §14.1).
 - **Cloudflare Access для `tcms.tamir.rs` не включён** — сейчас JSON-RPC доступен
   из публичного интернета, и именно поэтому сидинг и перенос результатов живут в
   GitHub-hosted `qa-report` (секреты `TCMS_URL`, `TCMS_USER`, `TCMS_PASSWORD`).
