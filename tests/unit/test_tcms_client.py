@@ -51,6 +51,7 @@ def make_client(payload: dict | None, status_code: int = 200) -> tuple[TcmsClien
 
 
 def test_login_sends_positional_credentials_and_reuses_session():
+    """Логин отправляет учётные данные позиционными параметрами и выполняется один раз."""
     client, session = make_client({"jsonrpc": "2.0", "id": 1, "result": "session-key"})
 
     assert client.login() == "session-key"
@@ -68,6 +69,7 @@ def test_login_sends_positional_credentials_and_reuses_session():
 
 
 def test_params_are_positional_and_query_defaults_to_empty_dict():
+    """Фильтр строки передаётся позиционным параметром, без фильтра TCMS получает пустой запрос."""
     client, session = make_client({"jsonrpc": "2.0", "id": 1, "result": []})
     client._logged_in = True
 
@@ -78,6 +80,7 @@ def test_params_are_positional_and_query_defaults_to_empty_dict():
 
 
 def test_update_puts_id_before_values():
+    """Обновление записи передаёт id первым параметром, а значения — вторым."""
     client, session = make_client({"jsonrpc": "2.0", "id": 1, "result": {"id": 7}})
     client._logged_in = True
 
@@ -86,6 +89,7 @@ def test_update_puts_id_before_values():
 
 
 def test_jsonrpc_error_keeps_tcms_error_code():
+    """Ошибка JSON-RPC поднимается как TcmsError с сохранённым кодом и сообщением TCMS."""
     client, _ = make_client(
         {
             "jsonrpc": "2.0",
@@ -103,6 +107,7 @@ def test_jsonrpc_error_keeps_tcms_error_code():
 
 
 def test_unknown_method_becomes_russian_error():
+    """Ошибка о неизвестном методе сохраняет код TCMS и имя метода в тексте."""
     client, _ = make_client(
         {
             "jsonrpc": "2.0",
@@ -120,6 +125,7 @@ def test_unknown_method_becomes_russian_error():
 
 
 def test_notification_answer_without_body_becomes_error():
+    """Ответ 204 без тела — ошибка, а не пустой результат: клиент это замечает."""
     client, _ = make_client(None, status_code=204)
     client._logged_in = True
 
@@ -130,6 +136,7 @@ def test_notification_answer_without_body_becomes_error():
 
 
 def test_http_error_becomes_tcms_error():
+    """HTTP-сбой стенда TCMS превращается в TcmsError с кодом статуса в тексте."""
     client, _ = make_client({"detail": "boom"}, status_code=500)
     client._logged_in = True
 
@@ -140,6 +147,7 @@ def test_http_error_becomes_tcms_error():
 
 
 def test_find_returns_first_hit_or_none():
+    """Поиск возвращает первую найденную запись, а при пустом результате — None."""
     client, _ = make_client({"jsonrpc": "2.0", "id": 1, "result": [{"id": 5, "name": "Tamir"}]})
     client._logged_in = True
 
@@ -150,6 +158,7 @@ def test_find_returns_first_hit_or_none():
 
 
 def test_status_id_requires_known_name():
+    """Статус ищется по имени: неизвестное имя — ошибка, а не подставленный id."""
     client, _ = make_client({"jsonrpc": "2.0", "id": 1, "result": [{"id": 4, "name": "PASSED"}]})
     client._logged_in = True
 
@@ -161,12 +170,14 @@ def test_status_id_requires_known_name():
 
 
 def test_missing_credentials_means_skip():
+    """Без учётных данных логин невозможен: так тесты TCMS корректно скипаются."""
     client = TcmsClient(FAKE_URL, "", "")
     with pytest.raises(TcmsError):
         client.login()
 
 
 def test_from_environment_skips_without_credentials(monkeypatch):
+    """Создание клиента из окружения без учётных данных поднимает TcmsUnavailable — тесты скипаются."""
     # load_config() один раз натягивает .env в os.environ, поэтому delenv
     # не помогает: значения уже там. Обнуляем явно.
     monkeypatch.setenv(tcms_module.TCMS_USER_ENV, "")
@@ -177,6 +188,7 @@ def test_from_environment_skips_without_credentials(monkeypatch):
 
 
 def test_rejects_non_staging_tcms():
+    """Клиент TCMS отказывается работать с не-стендовым адресом: прод запрещён."""
     with pytest.raises(RuntimeError) as exc:
         TcmsClient("https://tamir.rs/json-rpc/", "qa", "secret")
 

@@ -24,6 +24,7 @@ def _entry(run_number: int, status: str = "success") -> dict:
 
 
 def test_same_run_number_replaces_entry() -> None:
+    """Повторный прогон под тем же номером заменяет запись, а не добавляет дубль."""
     first = merge_entries([], _entry(7, "failure"))
     second = merge_entries(first, _entry(7, "success"))
 
@@ -32,6 +33,7 @@ def test_same_run_number_replaces_entry() -> None:
 
 
 def test_entries_sorted_desc_and_capped() -> None:
+    """Индекс упорядочен по убыванию номеров и урезан до 50 последних записей."""
     runs = [_entry(n) for n in range(1, 65)]
     merged = merge_entries(runs, _entry(66))
 
@@ -43,6 +45,7 @@ def test_entries_sorted_desc_and_capped() -> None:
 
 
 def test_broken_index_is_tolerated(tmp_path: Path) -> None:
+    """Повреждённый `runs.json` не ломает публикацию: стартуем с пустым индексом."""
     index = tmp_path / "json" / "runs.json"
     index.parent.mkdir(parents=True)
     index.write_text("{ это не json", encoding="utf-8")

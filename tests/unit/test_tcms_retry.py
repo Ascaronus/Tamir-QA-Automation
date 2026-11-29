@@ -59,6 +59,7 @@ def client_with(responses: list[object]) -> tuple[TcmsClient, FakeSession]:
 
 
 def test_read_is_retried_after_connection_drop() -> None:
+    """Запрос на чтение после обрыва соединения повторяется и доводится до результата."""
     ok = FakeResponse(payload={"jsonrpc": "2.0", "id": 1, "result": [{"id": 7}]})
     client, session = client_with([requests.exceptions.ConnectionError("reset"), ok])
 
@@ -67,6 +68,7 @@ def test_read_is_retried_after_connection_drop() -> None:
 
 
 def test_read_is_retried_after_gateway_status() -> None:
+    """Ответ шлюза 502 не финальный: запрос на чтение повторяется."""
     ok = FakeResponse(payload={"jsonrpc": "2.0", "id": 1, "result": []})
     client, session = client_with([FakeResponse(status_code=502, text="Bad Gateway"), ok])
 
@@ -75,6 +77,7 @@ def test_read_is_retried_after_gateway_status() -> None:
 
 
 def test_read_gives_up_after_three_attempts() -> None:
+    """После трёх неудачных попыток чтения клиент сдаётся с TcmsUnavailable."""
     client, session = client_with([requests.exceptions.ConnectionError("reset")] * ATTEMPTS_FOR_READS)
 
     with pytest.raises(TcmsUnavailable):
@@ -101,6 +104,7 @@ def test_gateway_error_is_also_unavailable() -> None:
 
 
 def test_business_error_is_not_retried() -> None:
+    """Ошибка из ответа TCMS не повторяется: это бизнес-ответ, а не сетевой сбой."""
     client, session = client_with(
         [FakeResponse(payload={"jsonrpc": "2.0", "id": 1, "error": {"code": -32601, "message": "no"}})]
     )

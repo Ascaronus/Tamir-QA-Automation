@@ -43,6 +43,7 @@ def _client_with_recorder(monkeypatch) -> tuple[QaHttpClient, _Recorder]:
 
 
 def test_key_header_is_added_by_default(monkeypatch) -> None:
+    """Если ключ есть в окружении, клиент сам добавляет заголовок publishable key."""
     client, recorder = _client_with_recorder(monkeypatch)
     client.get("/store/products?limit=1")
 
@@ -50,6 +51,7 @@ def test_key_header_is_added_by_default(monkeypatch) -> None:
 
 
 def test_publishable_key_false_sends_no_key_even_with_env(monkeypatch) -> None:
+    """Отказ от ключа работает и при заполненной переменной: заголовок не отправляется."""
     client, recorder = _client_with_recorder(monkeypatch)
     client.get("/store/products?limit=1", publishable_key=False)
 
@@ -71,6 +73,7 @@ def test_publishable_key_false_strips_explicitly_passed_key(monkeypatch) -> None
 
 
 def test_no_key_header_when_env_missing(monkeypatch) -> None:
+    """Без ключа в окружении заголовок не отправляется пустым значением."""
     monkeypatch.delenv(PUBLISHABLE_KEY_ENV, raising=False)
     client = QaHttpClient("https://test-api.tamir.rs")
     recorder = _Recorder()

@@ -8,6 +8,7 @@
 
 from __future__ import annotations
 
+import ast
 from pathlib import Path
 
 import pytest
@@ -17,6 +18,7 @@ from qa.report_labels import (
     DEFAULT_FEATURE,
     FEATURE_BY_FILE,
     MAX_STORY_LEN,
+    MAX_TITLE_LEN,
     STORY_BY_FILE,
     display_title,
     feature_for,
@@ -35,6 +37,19 @@ def all_test_files() -> list[str]:
     """Все тестовые файлы репозитория путями как в реестре."""
 
     return sorted(p.relative_to(REPO_ROOT).as_posix() for p in TESTS_DIR.rglob("test_*.py"))
+
+
+def docstrings_of_all_tests() -> list[tuple[str, str | None]]:
+    """nodeid каждой тестовой функции репозитория и её докстринг (если есть)."""
+
+    found: list[tuple[str, str | None]] = []
+    for path in sorted(TESTS_DIR.rglob("test_*.py")):
+        nodeid = path.relative_to(REPO_ROOT).as_posix()
+        tree = ast.parse(path.read_text(encoding="utf-8"))
+        for node in ast.walk(tree):
+            if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)) and node.name.startswith("test_"):
+                found.append((f"{nodeid}::{node.name}", ast.get_docstring(node)))
+    return found
 
 
 def test_every_test_file_has_a_folder_in_the_report() -> None:
@@ -166,3 +181,20 @@ def test_test_without_docstring_gets_no_title() -> None:
     item = _Item()
     item.obj = item.function
     assert display_title(item) == ""
+
+
+def test_every_test_def_has_a_docstring() -> None:
+    """Каждый тест подписан по-русски: докстринг — единственный источник подписи."""
+
+    missing = [nodeid for nodeid, doc in docstrings_of_all_tests() if not doc]
+    assert not missing, f"Тесты без докстринга выйдут в отчёт именем функции: {missing}"
+
+
+def test_docstring_titles_fit_the_report_limit() -> None:
+    """Первая строка докстринга проходит в шаблон Allure: запас от лимита есть."""
+
+    for nodeid, doc in docstrings_of_all_tests():
+        if not doc:
+            continue
+        first = next((line.strip() for line in doc.splitlines() if line.strip()), "")
+        assert len(first) <= MAX_TITLE_LEN - 10, f"{nodeid}: подпись {len(first)} знаков"
