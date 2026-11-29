@@ -50,11 +50,13 @@ LOOKALIKE_URLS = [
 
 @pytest.mark.parametrize("url", ALLOWED_URLS)
 def test_allowed_targets(url: str) -> None:
+    """Адреса стенда и QA-стека проходят проверку целей как разрешённые."""
     assert is_allowed_target(url) is True
 
 
 @pytest.mark.parametrize("url", PRODUCTION_URLS)
 def test_production_targets_are_forbidden(url: str) -> None:
+    """Прод-адреса Tamir никогда не должны попадать в список разрешённых целей."""
     with pytest.raises(RuntimeError) as error:
         is_allowed_target(url)
     assert "production" in str(error.value)
@@ -62,30 +64,36 @@ def test_production_targets_are_forbidden(url: str) -> None:
 
 @pytest.mark.parametrize("url", FOREIGN_URLS)
 def test_foreign_targets_are_denied(url: str) -> None:
+    """Адрес чужого домена не проходит проверку цели и отклоняется без ошибки."""
     assert is_allowed_target(url) is False
 
 
 @pytest.mark.parametrize("url", LOOKALIKE_URLS)
 def test_non_staging_tamir_hosts_are_forbidden(url: str) -> None:
+    """Поддомены Tamir, не являющиеся стендом, запрещены так же строго, как прод."""
     with pytest.raises(RuntimeError):
         is_allowed_target(url)
 
 
 def test_require_allowed_target_passes_staging() -> None:
+    """Проверка разрешённой цели пропускает стендовый адрес без изменений."""
     assert require_allowed_target("https://test.tamir.rs/") == "https://test.tamir.rs/"
 
 
 def test_require_allowed_target_rejects_foreign_host() -> None:
+    """Требование разрешённой цели не пропускает чужой хост — сразу ошибка."""
     with pytest.raises(RuntimeError):
         require_allowed_target("https://example.com/")
 
 
 def test_http_client_refuses_production_base_url() -> None:
+    """HTTP-клиент нельзя создать с боевым базовым адресом Tamir."""
     with pytest.raises(RuntimeError):
         QaHttpClient("https://tamir.rs")
 
 
 def test_http_client_refuses_production_path_after_construction() -> None:
+    """Защита действует и после создания клиента: запрос на прод-путь отсекается."""
     client = QaHttpClient("https://test-api.tamir.rs")
     with pytest.raises(RuntimeError):
         client.get("https://tamir.rs/admin")
@@ -116,20 +124,24 @@ SITE_ORIGIN_CASES = [
 
 @pytest.mark.parametrize(("web_url", "expected"), SITE_ORIGIN_CASES)
 def test_site_origin_lookup(web_url: str, expected: str | None) -> None:
+    """Публичный origin ищется по таблице: у стенда — боевой домен, у остальных — нет."""
     assert site_origin_for(web_url) == expected
 
 
 def test_config_site_origin_for_staging_is_public_domain() -> None:
+    """Для стенда конфигурация ждёт публичный домен, а не стендовый хост."""
     config = QaConfig(env="staging", web_url="https://test.tamir.rs", api_url="https://test-api.tamir.rs")
     assert config.site_origin == "https://tamir.rs"
 
 
 def test_config_site_origin_falls_back_to_own_origin() -> None:
+    """Если адреса нет в таблице, публичным origin становится его собственный адрес."""
     config = QaConfig(env="dev", web_url="http://localhost:3000", api_url="http://localhost:9000")
     assert config.site_origin == "http://localhost:3000"
 
 
 def test_config_expects_noindex_on_staging() -> None:
+    """Стенд закрыт от индексации — конфигурация ждёт именно этого."""
     config = QaConfig(env="staging", web_url="https://test.tamir.rs", api_url="https://test-api.tamir.rs")
     assert config.expects_noindex is True
 
@@ -144,6 +156,7 @@ EMPTY_ENV_CASES = ["", "   ", "\t"]
 
 @pytest.mark.parametrize("value", EMPTY_ENV_CASES)
 def test_blank_url_env_falls_back_to_staging_default(monkeypatch, value: str) -> None:
+    """Пустые переменные адресов в CI читаются как «переменной нет»: дефолт — стендовые адреса."""
     for name in ("WEB_URL", "API_URL", "TCMS_URL", "REPORTS_URL"):
         monkeypatch.setenv(name, value)
     config = load_config()
@@ -154,6 +167,7 @@ def test_blank_url_env_falls_back_to_staging_default(monkeypatch, value: str) ->
 
 
 def test_blank_env_name_falls_back_to_staging(monkeypatch) -> None:
+    """Пустые имена окружения тоже откатываются к стендовым значениям."""
     for name in ("QA_ENV", "QA_BUILD_NAME"):
         monkeypatch.setenv(name, "  ")
     config = load_config()
@@ -162,6 +176,7 @@ def test_blank_env_name_falls_back_to_staging(monkeypatch) -> None:
 
 
 def test_filled_env_wins_and_trailing_slash_is_trimmed(monkeypatch) -> None:
+    """Заполненные переменные важнее дефолтов, а пробелы и слэш на конце срезаются."""
     monkeypatch.setenv("WEB_URL", " https://test.tamir.rs/ ")
     monkeypatch.setenv("API_URL", "https://test-api.tamir.rs/")
     config = load_config()

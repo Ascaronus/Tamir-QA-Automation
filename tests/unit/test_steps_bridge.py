@@ -45,6 +45,7 @@ def _chistyy_refer_shagov():
 
 
 def test_format_stroki_shagov_daget_markdown_tablicu():
+    """Отформатированные шаги становятся таблицей Markdown, пустое ожидание — прочерк."""
     assert steps_module.format_steps([("Берём товар", "витрина отдала товар"), ("Платим", "")]) == (
         f"{TABLE_HEAD}\n| 1 | Берём товар | витрина отдала товар |\n| 2 | Платим | — |"
     )
@@ -90,6 +91,7 @@ def test_dump_i_load_krug_progona(tmp_path):
 
 
 def test_dump_path_peredefiniyaetsya_peremenoy(monkeypatch, tmp_path):
+    """Переменная `QA_STEPS_FILE` задаёт путь файла дампа шагов."""
     monkeypatch.setenv("QA_STEPS_FILE", str(tmp_path / "shagi.json"))
     assert steps_module.dump_path() == str(tmp_path / "shagi.json")
 
@@ -102,11 +104,13 @@ def test_has_recorded_otrazhaet_zapisannye_shagi():
 
 
 def test_load_recorded_steps_soobshchaet_ob_otsutstvennom_fayle(tmp_path, capsys):
+    """Нет файла шагов — пустой ответ и сообщение в stderr, а не падение скрипта."""
     assert load_recorded_steps(str(tmp_path / "net-faila.json")) == {}
     assert "шагов прогона нет" in capsys.readouterr().err
 
 
 def test_load_recorded_steps_terpit_bityy_fail(tmp_path):
+    """Битый JSON в файле шагов не роняет сидинг: читаем пустой набор шагов."""
     put = tmp_path / "steps.json"
     put.write_text("{ это не json", encoding="utf-8")
 
@@ -114,18 +118,21 @@ def test_load_recorded_steps_terpit_bityy_fail(tmp_path):
 
 
 def test_fallback_text_beret_pervuyu_stroku_dokstringa():
+    """Запасной текст кейса — первая строка докстринга плюс пометка об автоматизации."""
     assert fallback_text("test_guest_order", "Описание сценария.\nВторая строка.") == (
         "Описание сценария.\n\n*Проверка выполняется автоматически: `test_guest_order`.*"
     )
 
 
 def test_fallback_text_bez_dokstringa_chitaet_imya_testa():
+    """Без докстринга текстом кейса становится человекочитаемое имя теста."""
     tekst = fallback_text("test_robots_txt_is_available")
     assert tekst.startswith("test robots txt is available\n\n")
     assert "`test_robots_txt_is_available`" in tekst
 
 
 def test_case_text_from_steps_pustoy_spisok_daget_pustuyu_stroku():
+    """Пустой список шагов даёт пустой текст: сочинять шаги не на чем."""
     assert case_text_from_steps([]) == ""
 
 

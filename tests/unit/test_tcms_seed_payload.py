@@ -83,6 +83,7 @@ def test_is_changed_ne_pishet_povtorno_iz_za_booleva():
 
 
 def test_is_changed_sravnivaet_chisla_i_stroki():
+    """Числа и строки сравниваются по значению: совпало — повторно не пишем."""
     tekushchee = {"category": 12, "case_status": 2, "summary": "Старая формулировка"}
 
     assert is_changed(tekushchee, "category", 12) is False

@@ -34,6 +34,7 @@ PAGE_WITH_META = """
 
 
 def test_parse_robots_txt_reads_rules_and_sitemap() -> None:
+    """Из robots.txt извлекаются Allow, Disallow и Sitemap, комментарии не мешают."""
     body = (
         "User-Agent: *\n"
         "Disallow: /admin\n"
@@ -92,6 +93,7 @@ def test_parse_robots_txt_survives_bom_and_crlf() -> None:
 
 
 def test_parse_robots_directives_handles_empty_and_spacing() -> None:
+    """Пустые директивы дают пустое множество, а пробелы и регистр нормализуются."""
     assert parse_robots_directives(None) == frozenset()
     assert parse_robots_directives("") == frozenset()
     assert parse_robots_directives(" NOINDEX , nofollow ") == {"noindex", "nofollow"}
@@ -140,6 +142,7 @@ def test_page_robots_directives_ignores_other_meta_tags() -> None:
 
 
 def test_page_robots_directives_accepts_single_quotes_and_other_order() -> None:
+    """Одинарные кавычки и иной порядок атрибутов мета-тега не мешают разбору."""
     html = "<meta content='NOINDEX' name='Googlebot'>"
     assert page_robots_directives({}, html) == {"noindex"}
 
@@ -154,11 +157,13 @@ def test_page_robots_directives_empty_page_is_empty() -> None:
 
 
 def test_host_of_reads_host_from_absolute_url() -> None:
+    """Из абсолютного URL хост извлекается без порта и в нижнем регистре."""
     assert host_of("https://test.tamir.rs/sitemap.xml") == "test.tamir.rs"
     assert host_of("https://Test.Tamir.rs:443/sitemap.xml") == "test.tamir.rs"
 
 
 def test_host_of_handles_relative_and_missing_values() -> None:
+    """Относительный путь и None дают пустой хост, адрес без схемы — свой хост."""
     assert host_of("/sitemap.xml") == ""
     assert host_of("tamir.rs/sitemap.xml") == "tamir.rs"
     assert host_of(None) == ""
