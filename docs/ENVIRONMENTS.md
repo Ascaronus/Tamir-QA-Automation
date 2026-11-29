@@ -23,8 +23,9 @@
 self-hosted runner** (`tamir-qa`), потому что Mailpit наружу не отдаётся, а очередь
 из прогонов на одном runner'е ещё и разборчивее: параллельные прогоны путаются в
 заказах и остатках на складе. GitHub-hosted джобы (`qa-unit`, `qa-report`,
-`qa-tcms`) тестов витрины не гоняют: `qa-unit` — офлайн-проверки, `qa-report`
-собирает отчёт, а `qa-tcms` ходит только в JSON-RPC `tcms.tamir.rs`.
+`qa-tcms`, `qa-report-final`) тестов витрины не гоняют: `qa-unit` — офлайн-проверки,
+`qa-report` и `qa-report-final` собирают отчёт, а `qa-tcms` ходит только в JSON-RPC
+`tcms.tamir.rs`.
 
 Белый список `qa/config.py::ALLOWED_HOSTS`:
 

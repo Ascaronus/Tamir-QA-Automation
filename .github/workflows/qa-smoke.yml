@@ -419,6 +419,9 @@ jobs:
       - name: Генерация отчёта
         run: allure generate .tmp/allure-results -o .tmp/allure-report --clean
 
+      # Промежуточный отчёт (smoke + e2e, без tcms-прогонов): публикуется
+      # allure-report-final из qa-report-final, этот артефакт остаётся для
+      # разбора самого прогона во вкладке Actions.
       - name: Загрузка отчёта
         uses: actions/upload-artifact@v7
         with:
@@ -471,9 +474,10 @@ jobs:
   # и стенда не касаются, поэтому self-hosted раннер и очередь за e2e им не
   # нужны. После qa-report намеренно: к этому моменту seeder и перенос
   # результатов в qa-report уже привели каталог в соответствие коду, и проверки
-  # видят актуальное состояние. Свои Allure-результаты — отдельным артефактом:
-  # в публикуемый отчёт они не сливаются (отчёт к этой точке уже собран и
-  # опубликован), статус виден прямо во вкладке Actions.
+  # видят актуальное состояние. Свои Allure-результаты — отдельным артефактом,
+  # а в публикуемый отчёт они сливаются в qa-report-final: к этой точке отчёт
+  # уже собран, и пересобрать его с учётом tcms-прогонов может только
+  # следующий job.
   qa-tcms:
     name: Проверки интеграции Kiwi TCMS (GitHub-hosted)
     needs: [qa-report]
@@ -508,13 +512,73 @@ jobs:
           path: .tmp/allure-results/
           if-no-files-found: warn
 
+  # Публикуемая версия отчёта: в неё должны попадать и результаты qa-tcms, но
+  # собрать их в qa-report нельзя — qa-tcms намеренно идёт после qa-report
+  # (tcms-проверки читают каталог, который seeder обновляет в qa-report), и
+  # зациклить это нельзя. Поэтому отчёт пересобирается здесь из всех трёх
+  # наборов результатов, а qa-publish берёт уже этот артефакт (upload-artifact
+  # не даёт дважды залить артефакт с одним именем, отсюда суффикс -final).
+  qa-report-final:
+    name: Финальный отчёт с tcms-результатами (GitHub-hosted)
+    # always(): исходы чужих прогонов этот job не переносит, а Allure-результаты
+    # qa-tcms отдаёт даже при собственном провале (if: always() на шаге загрузки)
+    # — в отчёте должен быть виден провалившийся tcms-прогон, а не исчезнувшая
+    # публикация.
+    needs: [qa-tcms]
+    if: github.ref == 'refs/heads/main' && always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Java 17 (нужна для Allure CLI)
+        uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Установка Allure CLI
+        run: npm i -g allure-commandline
+
+      # continue-on-error: артефакта может не быть (например, qa-tcms пропущен),
+      # а шаг объединения ниже сам проверяет наличие каталога — без этого шага
+      # отсутствующий артефакт снимал бы публикацию отчёта целиком.
+      - name: Скачивание Allure-результатов всех прогонов
+        uses: actions/download-artifact@v8
+        continue-on-error: true
+        with:
+          pattern: allure-results*
+          path: .tmp/allure-by-job
+
+      # Порядок копирования задан вручную, не по алфавиту: сначала tcms, затем
+      # e2e, smoke последним — общие файлы (environment.properties,
+      # executor.json) берёт последний скопированный каталог, поэтому у отчёта
+      # остаётся конфигурация smoke-прогона. Result-файлы именованы хэшами и
+      # между прогонами не сталкиваются.
+      - name: Объединение результатов трёх прогонов
+        run: |
+          set -euo pipefail
+          mkdir -p .tmp/allure-results
+          for src in .tmp/allure-by-job/allure-results-tcms \
+                     .tmp/allure-by-job/allure-results-e2e \
+                     .tmp/allure-by-job/allure-results; do
+            if [ -d "$src" ]; then cp -a "$src/." .tmp/allure-results/; fi
+          done
+
+      - name: Генерация финального отчёта
+        run: allure generate .tmp/allure-results -o .tmp/allure-report-final --clean
+
+      - name: Загрузка финального отчёта
+        uses: actions/upload-artifact@v7
+        with:
+          name: allure-report-final
+          path: .tmp/allure-report-final/
+
   qa-publish:
     name: Публикация отчёта на qa.tamir.rs
     # qa-smoke добавлен в needs ради честного статуса: conclusion прогона тестов
     # берётся из него, а needs-context содержит только перечисленные джобы.
-    # qa-e2e — чтобы публикация не уходила вперёд отчёта, в котором уже лежат
-    # e2e-результаты.
-    needs: [qa-report, qa-smoke, qa-e2e]
+    # qa-report-final вместо qa-report — чтобы публикация не уходила вперёд
+    # отчёта, в котором уже лежат и e2e-, и tcms-результаты.
+    needs: [qa-report-final, qa-smoke, qa-e2e]
     runs-on: [self-hosted, linux, tamir-qa]
     if: github.ref == 'refs/heads/main'
     steps:
@@ -524,7 +588,7 @@ jobs:
       - name: Скачивание отчёта
         uses: actions/download-artifact@v8
         with:
-          name: allure-report
+          name: allure-report-final
           path: .tmp/allure-report
 
       # SSH и sudo не нужны: runner работает под actions-runner, которому

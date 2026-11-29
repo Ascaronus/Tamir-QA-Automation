@@ -1,19 +1,20 @@
 # Как прогон попадает на https://qa.tamir.rs
 
-Шесть джобов в `.github/workflows/qa-smoke.yml` образуют конвейер:
+Семь джобов в `.github/workflows/qa-smoke.yml` образуют конвейер:
 
 ```
 qa-unit ─(pull request)→ офлайн-проверки репозитория, без отчёта
 
 qa-smoke ─┐
-          ├→ qa-report ─┬→ qa-publish → https://qa.tamir.rs/<n>/
-qa-e2e  ──┘             └→ qa-tcms    → проверки интеграции с Kiwi TCMS
+          ├→ qa-report ─→ qa-tcms ─→ qa-report-final ─→ qa-publish → https://qa.tamir.rs/<n>/
+qa-e2e  ──┘
 ```
 
 `qa-smoke` и `qa-e2e` гоняют тесты на staging-раннере, `qa-report` собирает из их
-результатов один Allure-отчёт, `qa-publish` кладёт его в каталог раздачи.
-`qa-tcms` стартует после `qa-report` и проверяет саму интеграцию с Kiwi TCMS;
-его результаты в публикуемый отчёт не входят — остаются артефактом прогона.
+результатов один Allure-отчёт и синхронизирует каталог Kiwi TCMS, `qa-tcms`
+стартует после `qa-report` и проверяет саму интеграцию с Kiwi TCMS,
+`qa-report-final` пересобирает отчёт с учётом tcms-прогонов, а `qa-publish`
+кладёт его в каталог раздачи.
 
 Расписание и запуск: `push` и `pull_request` в `main`, `workflow_dispatch`
 (с input `headed` — браузер с интерфейсом) и ночной cron `0 5 * * 1-5` по будням.
@@ -105,7 +106,8 @@ with:
 allure generate .tmp/allure-results -o .tmp/allure-report --clean
 ```
 
-Результат — артефакт `allure-report`. То есть в одном отчёте прогона лежат и
+Результат — артефакт `allure-report`: он промежуточный, в нём smoke и e2e, но ещё
+нет tcms-прогонов (они стартуют позже). То есть в одном отчёте прогона лежат и
 read-only проверки, и браузерные путешествия покупателя, со своими шагами и
 скриншотами.
 
@@ -131,11 +133,36 @@ GitHub-hosted и для этого не подойдёт, иначе JSON-RPC н
 сидинга каталога и переноса результатов (подробности — [TCMS.md](TCMS.md)).
 Секреты — только `TCMS_URL`, `TCMS_USER`, `TCMS_PASSWORD`. Сырые Allure-результаты
 уходят артефактом `allure-results-tcms` с `if: always()`: к моменту старта джоба
-отчёт в `qa-report` уже собран, поэтому в публикуемый отчёт эти тесты не попадают.
+отчёт в `qa-report` уже собран, поэтому эти тесты добавляет в публикуемый отчёт
+следующий джоб — `qa-report-final`.
 
-## 5. `qa-publish` — self-hosted runner, только `main`
+## 5. `qa-report-final` — GitHub-hosted, пересборка публикуемого отчёта
 
-`needs: [qa-report, qa-smoke, qa-e2e]`. Скачивает `allure-report` и обычными
+`needs: [qa-tcms]`, только `main`, `if: ... && always()`, таймаут 10 минут. Нужен
+потому, что `qa-tcms` намеренно идёт **после** `qa-report` (его проверки читают
+каталог, который сидер обновляет в `qa-report`), и вписать tcms-результаты в
+отчёт раньше нельзя без цикла. Джоб скачивает все три набора результатов
+(`pattern: allure-results*`) и пересобирает отчёт:
+
+```bash
+allure generate .tmp/allure-results -o .tmp/allure-report-final --clean
+```
+
+Каталоги копируются в фиксированном порядке — сначала tcms, затем e2e, smoke
+последним: result-файлы именованы хэшами и между прогонами не сталкиваются, а
+вот общие `environment.properties` и `executor.json` берёт последний скопированный
+каталог, поэтому у отчёта остаётся конфигурация smoke-прогона. Артефакт —
+`allure-report-final`; отдельного имени без суффикса взять нельзя, `upload-artifact`
+не даёт дважды заливать артефакт с одним именем в одном прогоне.
+
+Шаг скачивания помечен `continue-on-error: true`, а объединение проверяет
+наличие каталога: если артефакта нет (например, `qa-tcms` не запускался), отчёт
+просто собирается из того, что есть, — публикация от этого не зависит.
+
+## 6. `qa-publish` — self-hosted runner, только `main`
+
+`needs: [qa-report-final, qa-smoke, qa-e2e]`. Скачивает `allure-report-final`
+(в рабочем каталоге он по-прежнему лежит как `.tmp/allure-report`) и обычными
 файловыми операциями раскладывает отчёт по фиксированным путям:
 
 - `/opt/qa-stack/reports/${GITHUB_RUN_NUMBER}` — каталог конкретного прогона
