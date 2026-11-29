@@ -39,6 +39,13 @@
 ``qa-e2e-reg-…@example.com`` чистит ``scripts/qa_cleanup.py``, и E2E-32
 удаляет созданного покупателя сразу сам (тот же ``DELETE
 /admin/customers/{id}``, что и ``qa_cleanup.py --now``).
+
+Ретранслятор ходит через ``QaHttpClient``, поэтому его ``start`` стоит в общей
+очереди троттлера (``qa/rate_limit.py``) и сам повторяет после ``429`` по
+IP-лимита: очередь переживает перезапуск jobs, потому что журнал — файл. Если
+даже после повторов пришёл ``429``, кейс валится с именем причины (журнал
+ретранслятора), а не молчаливым таймаутом ``wait_for_selector`` — экран кода
+при лимите не появится.
 """
 
 from __future__ import annotations
@@ -160,7 +167,7 @@ def _stub_turnstile(page) -> None:
     page.route("**/challenges.cloudflare.com/turnstile/**", stub)
 
 
-def _relay_registration_requests(page, config) -> None:
+def _relay_registration_requests(page, config) -> dict[str, str]:
     """Перехватить ``store/registration/*`` и переправить их прямо на API-хост.
 
     Без этого бэкенд не принимает капчу-«квиток» (через Next-прокси он видит
@@ -169,9 +176,15 @@ def _relay_registration_requests(page, config) -> None:
     28.11.2026), так что оборачивать JSON в HTML нельзя: экран кода не
     добирается до ``challenge_id``. Куки из ответов добавляются в контекст
     браузера — остальное витрина делает сам, запросы-то настоящие.
+
+    Возвращает журнал ретранслятора: кейс проверяет его после ожидания экрана
+    кода, потому что из обработчика ``page.route`` нельзя «уронить» тест —
+    исключение перехватывает сам Playwright, и на выходе был бы только
+    таймаут ``wait_for_selector`` без объяснения.
     """
     api_http = QaHttpClient(config.api_url)
     cookie_domain = urlsplit(config.web_url).hostname or "test.tamir.rs"
+    relay_log: dict[str, str] = {}
 
     def relay(route) -> None:
         request = route.request
@@ -208,6 +221,13 @@ def _relay_registration_requests(page, config) -> None:
                 for name, value in upstream.headers.items()
                 if name.lower() not in _HOP_HEADERS and name.lower() != "set-cookie"
             }
+            if upstream.status_code == 429:
+                # Сюда доходит только упёршийся в лимит стенда: очередь и повторы
+                # после IP-лимита делает троттлер в ``qa.http``. Ответ отдаётся
+                # витрине как есть (она покажет alert), а причину записываем в
+                # журнал — кейс назовёт её сам, иначе тест выглядел бы как
+                # молчаливый таймаут ``wait_for_selector``.
+                relay_log["throttled"] = f"{segment}: 429 {upstream.text[:160]}"
             # И start, и verify — голый JSON бэкенда как есть: витрина сама
             # решает, что показывать (экран кода при 200, alert при 4xx).
             route.fulfill(status=upstream.status_code, headers=headers or None,
@@ -217,6 +237,23 @@ def _relay_registration_requests(page, config) -> None:
                           body=json.dumps({"error": f"qa relay failed: {exc}"}))
 
     page.route(f"**/api/medusa/{REGISTRATION_PATH_MARK}**", relay)
+    return relay_log
+
+
+def _assert_relay_not_throttled(relay_log: dict[str, str]) -> None:
+    """Назвать причину красным, если стенд всё же ответил ``429`` по лимиту.
+
+    Проверка делается после ожидания экрана кода: очередь троттлера и его
+    повторы обычно не доводят до ``429``, но если часовое окно ``start`` на IP
+    израсходовано другим прогоном, кейс обязан назвать это прямо, а не
+    «таймаутом ``wait_for_selector``».
+    """
+    if "throttled" in relay_log:
+        pytest.fail(
+            "витрина получила 429 от лимита стартов регистрации ("
+            f"{relay_log['throttled']}): часовое окно start на IP исчерпано — "
+            "см. qa/rate_limit.py и журнал троттлера"
+        )
 
 
 def _pass_captcha_gate(page, store: Storefront) -> None:
@@ -273,7 +310,7 @@ def test_e2e_32_registration_success(page, config, admin_client, mailbox, steps)
     email = _registrant_email()
     store = Storefront(page)
     _stub_turnstile(page)
-    _relay_registration_requests(page, config)
+    relay_log = _relay_registration_requests(page, config)
 
     with steps("отправить заполненную форму с согласием",
                "модалка капчи, затем экран «Potvrdite email adresu»"):
@@ -281,6 +318,7 @@ def test_e2e_32_registration_success(page, config, admin_client, mailbox, steps)
         _fill_registration_form(page, email)
         store.submit_registration()
         _pass_captcha_gate(page, store)
+        _assert_relay_not_throttled(relay_log)
 
     with steps("прочитать код из письма в Mailpit", "шестизначный код"):
         try:
@@ -326,13 +364,14 @@ def test_e2e_33_registration_wrong_otp(page, config, admin_client, steps):
     email = _registrant_email()
     store = Storefront(page)
     _stub_turnstile(page)
-    _relay_registration_requests(page, config)
+    relay_log = _relay_registration_requests(page, config)
 
     with steps("отправить заявку и пройти капчу", "экран «Potvrdite email adresu»"):
         store.goto_register()
         _fill_registration_form(page, email)
         store.submit_registration()
         _pass_captcha_gate(page, store)
+        _assert_relay_not_throttled(relay_log)
 
     with steps("ввести неверный код", "role=alert с ошибкой на том же экране"):
         page.fill(OTP_INPUT, "000000")

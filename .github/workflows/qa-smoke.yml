@@ -185,8 +185,10 @@ jobs:
     runs-on: [self-hosted, linux, tamir-qa]
     # Соседние job таймаут не фиксируют, но браузерному прогону на единственном
     # раннере своя граница нужна: зависший Chromium иначе блокирует всю очередь
-    # прогонов до часового GitHub-лимита.
-    timeout-minutes: 30
+    # прогонов до часового GitHub-лимита. Граница с запасом: троттлер стартов
+    # регистрации (qa/rate_limit.py) умеет держать прогон в очереди до 15 минут,
+    # и это время должно быть меньше таймаута jobs, иначе прогон теряется в нём.
+    timeout-minutes: 45
     env:
       # URL стенда — конфигурационные переменные репозитория (vars), ключи и
       # учётки — только в secrets; здесь лишь имена переменных.
@@ -210,6 +212,16 @@ jobs:
       # тесты понимают, доступен ли обход: без переменной они честно скипаются
       # (qa/http.py: captcha_bypass_token / with_captcha_bypass).
       QA_CAPTCHA_BYPASS_TOKEN: ${{ secrets.QA_CAPTCHA_BYPASS_TOKEN }}
+      # Лимиты стенда на registration/start (замеры 29.11.2026: не больше 11 успешных
+      # запросов на IP в час, дальше 429 TOO_MANY_REQUESTS без Retry-After) считаются
+      # по IP хоста, поэтому троттлер держит журнал в файле, а не в процессе.
+      # Путь фиксим явно: actions/checkout с clean: true стирал бы журнал в
+      # workspace, а TMPDIR раннера в логах не виден. Значения по умолчанию
+      # безопасны (100 с между стартами, 10/час), но их видно в конфиге прогона.
+      QA_RATE_LEDGER: /tmp/tamir-qa-rate-limit.json
+      QA_REG_START_MIN_INTERVAL: "100"
+      QA_REG_STARTS_PER_HOUR: "10"
+      QA_REG_START_MAX_WAIT: "900"
       # Пути каталогов браузеров не задаём: Playwright сам кладёт их в
       # ~/.cache/ms-playwright раннера по ревизии сборки (chromium-<rev>), поэтому
       # версии не конфликтуют, а actions/checkout с clean: true каждый прогон

@@ -9,6 +9,13 @@ Turnstile сценарий обходит полем ``_qa_captcha_bypass`` (т�
 ``QA_CAPTCHA_BYPASS_TOKEN``); без токена тесты пропускаются, а не падают.
 Письма читаются из Mailpit (``MAILPIT_URL``). Адрес уникален на прогон, поэтому
 покупатель может остаться на стенде: повторных регистраций того же адреса нет.
+
+Про стенд: ``start`` ограничен и по IP (по замерам ~11 успешных запросов на IP
+в час), поэтому каждый ``start`` в
+этом сценарии стоит в общей очереди троттлера (``qa/rate_limit.py``) и сама
+проверка ``429 CODE_COOLDOWN`` отправляет запрос с ``pace=False`` — иначе
+пауза троттлера (100 с) больше кулдауна (60 с), и вместо продуктового ``429``
+пришёл бы ``200``.
 """
 
 from __future__ import annotations
@@ -88,8 +95,12 @@ def test_registration_end_to_end(api_client, mailbox, run_tag, steps):
         assert started.get("expires_at"), f"в ответе нет expires_at: {started!r}"
 
     with steps("повторный start для того же адреса", "429 и код CODE_COOLDOWN"):
+        # pace=False: кулдаун живёт 60 с, а очередь троттлера растит паузу выше,
+        # и повтор вернулся бы 200 вместо 429. Проверка видит сырой ответ.
         response = http.post(
-            "/store/registration/start", json=with_captcha_bypass({"email": email})
+            "/store/registration/start",
+            json=with_captcha_bypass({"email": email}),
+            pace=False,
         )
         assert response.status_code == 429, (
             f"повторный start вернулся {response.status_code}: {http.json_of(response)!r}"

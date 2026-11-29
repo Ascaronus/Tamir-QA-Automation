@@ -2,16 +2,31 @@
 
 Никакой бизнес-логики: базовый URL, таймаут, проверка цели запроса и
 опциональная подстановка publishable-ключа из переменной окружения.
+
+Единственное исключение из «никакой логики» — троттлер роута регистрации
+(см. `qa/rate_limit.py`): у `POST /store/registration/start` на стенде лимиты
+на адрес и на IP, и запросы, которые в них упираются, делают прогон красным без
+всякой связи с продуктом. Клиент — единственное место, где бывают все эти
+запросы (в том числе Playwright-релей в `tests/e2e/test_registration_ui.py`),
+поэтому пауза перед стартом и повторы после `429` `TOO_MANY_REQUESTS` живут здесь.
 """
 
 from __future__ import annotations
 
 import os
-from typing import Any
+import time
+from typing import Any, Callable
 
 import requests
 
 from qa.config import require_allowed_target
+from qa.rate_limit import (
+    THROTTLE_ATTEMPTS,
+    is_ip_throttle,
+    is_registration_start,
+    throttle_wait,
+    wait_before_registration_start,
+)
 
 # Имя переменной окружения и заголовок Medusa. Значение нигде не логируется
 # и не имеет значения по умолчанию: без переменной запрос уходит без заголовка
@@ -60,7 +75,13 @@ def with_captcha_bypass(payload: dict[str, Any] | None = None) -> dict[str, Any]
 class QaHttpClient:
     """HTTP-клиент с guard'ом по хостам и опциональным заголовком Medusa."""
 
-    def __init__(self, base_url: str, timeout: float = DEFAULT_TIMEOUT) -> None:
+    def __init__(
+        self,
+        base_url: str,
+        timeout: float = DEFAULT_TIMEOUT,
+        pacer: Callable[..., float] | None = None,
+        sleep: Callable[[float], None] = time.sleep,
+    ) -> None:
         # Проверка цели выполняется и здесь, и перед каждым запросом.
         require_allowed_target(base_url)
         self.base_url: str = base_url.rstrip("/")
@@ -70,6 +91,11 @@ class QaHttpClient:
         self.session.headers.update({"User-Agent": DEFAULT_USER_AGENT})
         # Ретраев по умолчанию нет (transport adapter не меняем): smoke-проверки
         # должны падать честно, а не «самоизлечиваться».
+        # Пауза перед стартом регистрации — единственное исключение, и оно
+        # внятно выделено в pacer/sleep: офлайн-тесты подменяют их наблюдателем,
+        # а проверка кулдауна отключает вовсе через pace=False.
+        self.pacer: Callable[..., float] = pacer or wait_before_registration_start
+        self.sleep: Callable[[float], None] = sleep
 
     def build_url(self, path: str) -> str:
         """Склеивает base_url и path (path может быть с ведущим слэшем)."""
@@ -94,8 +120,15 @@ class QaHttpClient:
         path: str,
         *,
         publishable_key: bool = True,
+        pace: bool = True,
         **kwargs: Any,
     ) -> requests.Response:
+        """Один запрос витрины/админки с guard-ом цели.
+
+        `publishable_key=False` — негативная ветка контракта (запрос без ключа).
+        `pace=False` — выключить и очередь троттлера, и повтор после 429 по IP:
+        так проверка кулдауна видит сырой ответ стенда, а не вычитается троттлером.
+        """
         url = self.build_url(path)
         # Guard перед каждым запросом: случайный редирект/опечатка не уведёт на прод.
         require_allowed_target(url)
@@ -116,7 +149,22 @@ class QaHttpClient:
             hooks["response"] = self._guard_redirect
         else:
             hooks["response"] = [on_response, self._guard_redirect]
-        return self.session.request(method, url, headers=headers, hooks=hooks, **kwargs)
+
+        throttled = pace and is_registration_start(path)
+        attempt = 0
+        while True:
+            attempt += 1
+            if throttled:
+                # Пауза берется из журнала на диске, поэтому она защищает и от
+                # собственного перегруза, и от чужих прогонов на том же IP.
+                self.pacer()
+            response = self.session.request(method, url, headers=headers, hooks=hooks, **kwargs)
+            if not throttled or not is_ip_throttle(response) or attempt >= THROTTLE_ATTEMPTS:
+                return response
+            # 429 по IP-лимиту значит, что бюджет окна потрачен не нами: ждем и
+            # пробуем еще раз, иначе кейс красный без связи с продуктом. Кулдаун
+            # на адрес (CODE_COOLDOWN) сюда не попадает — его тесты ждут намеренно.
+            self.sleep(throttle_wait(response, attempt))
 
     def get(self, path: str, **kwargs: Any) -> requests.Response:
         return self.request("GET", path, **kwargs)
