@@ -181,11 +181,14 @@ def test_defaults_respect_the_staging_budget():
     monkeypatch.undo()
 
 
-def test_hourly_budget_stays_under_the_measured_ceiling():
-    """Квота на час не доходит до наблюдаемого блока стенда (11 успешных подряд)."""
-    assert STARTS_PER_HOUR_DEFAULT <= 11
-    # Но её хватает на полный прогон: qa-e2e делает 9-10 стартов.
-    assert STARTS_PER_HOUR_DEFAULT >= 10
+def test_hourly_budget_stays_under_the_stand_window():
+    """Квота на час не доходит до окна стенда `registration-send-ip` (30/час)."""
+    assert STARTS_PER_HOUR_DEFAULT <= 30
+    # Окно общее на весь стенд, поэтому квота берётся с запасом вниз: часть часа
+    # тратят соседние прогоны и ручные проверки с того же IP соединения.
+    assert STARTS_PER_HOUR_DEFAULT * 2 <= 30
+    # Но её хватает на полный прогон: qa-e2e делает 8 стартов.
+    assert STARTS_PER_HOUR_DEFAULT >= 8
 
 
 def test_knobs_are_read_from_environment(monkeypatch):
