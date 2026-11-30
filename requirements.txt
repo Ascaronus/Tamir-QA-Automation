@@ -4,7 +4,7 @@ requests>=2.34.2
 allure-pytest>=2.16.2
 python-dotenv>=1.2.4
 PyYAML>=6.0.4
-Pillow>=11.0
+Pillow>=13.0.0
 pydantic>=2
 
 # Интеграция с Kiwi TCMS (https://tcms.tamir.rs) идёт через JSON-RPC 2.0
