@@ -1,6 +1,6 @@
 """Офлайн-проверки троттлера стартов регистрации.
 
-Сеть не используется: проверяется арифметика часового окна, разбор ``429`` и
+Сеть не используется: проверяется арифметика скользящего часа, разбор ``429`` и
 поведение клиента на подменённом сетевом слое. Именно эта арифметика красила
 прогоны в ``main``: лимит стенда на ``start`` считается по IP хоста, а не по
 процессу, поэтому журнал лежит в файле и переживает перезапуск jobs.
@@ -19,10 +19,12 @@ from qa.http import QaHttpClient
 from qa.rate_limit import (
     CODE_COOLDOWN,
     CODE_TOO_MANY_REQUESTS,
+    EFFECTIVE_WINDOW_SECONDS,
     MAX_WAIT_ENV,
     MIN_INTERVAL_ENV,
     STARTS_PER_HOUR_DEFAULT,
     STARTS_PER_HOUR_ENV,
+    WINDOW_SECONDS,
     RateLimited,
     book_slot,
     is_ip_throttle,
@@ -31,6 +33,7 @@ from qa.rate_limit import (
     min_interval_seconds,
     next_slot,
     read_ledger,
+    starts_in_window,
     starts_per_hour,
     throttle_wait,
     wait_before_registration_start,
@@ -39,13 +42,14 @@ from qa.rate_limit import (
 
 pytestmark = pytest.mark.unit
 
-#: Момент «сейчас», кратный часу: часовые окна в тестах считаются ровно.
+#: Момент «сейчас», кратный часу: на границе часов лучше всего видно, что окно
+#: скользящее, а не календарное.
 NOW = 1_764_000_000.0
 
 
-def _hour_starts(count: int, gap: float = 60.0) -> list[float]:
-    """Брони текущего часа: ``count`` стартов с интервалом ``gap``."""
-    return [NOW + index * gap for index in range(count)]
+def _hour_starts(count: int, gap: float = 60.0, anchor: float = NOW) -> list[float]:
+    """Брони окна: ``count`` стартов с интервалом ``gap`` от ``anchor``."""
+    return [anchor + index * gap for index in range(count)]
 
 
 def _response(status: int, code: str = "", headers: dict[str, str] | None = None) -> requests.Response:
@@ -118,24 +122,56 @@ def test_start_reserves_slot_in_ledger_before_request(ledger):
 def test_start_waits_for_interval_after_previous_start(ledger, monkeypatch):
     """Старт раньше интервала: пауза досчитывается до конца интервала."""
     monkeypatch.setattr(time, "time", lambda: NOW + 600.0)
-    write_ledger({"hour": "", "starts": [NOW + 570.0]}, ledger)
+    write_ledger({"starts": [NOW + 570.0]}, ledger)
     recorder = _Recorder()
     waiting = wait_before_registration_start(ledger, sleep=recorder.sleep)
     assert waiting == pytest.approx(90.0)
     assert recorder.pauses == [pytest.approx(90.0)]
 
 
-def test_full_hour_pushes_start_into_next_window(ledger):
-    """Бюджет окна исчерпан: следующий старт забронирован в следующем часе."""
-    window = {"hour": "", "starts": _hour_starts(3)}
+def test_full_window_waits_for_the_oldest_booking_to_expire(ledger):
+    """Бюджет окна исчерпан: ждать до скользящего края, а не до календарного часа."""
+    window = {"starts": _hour_starts(3)}
     slot = next_slot(window, NOW)
-    assert slot >= (int(NOW // 3600) + 1) * 3600
+    assert slot == pytest.approx(NOW + EFFECTIVE_WINDOW_SECONDS)
+
+
+def test_budget_does_not_reset_on_the_calendar_hour_boundary(ledger):
+    """Регресс прогона 118: окно не обнуляется на границе часов.
+
+    Стенд чистит счётчик условием ``created_at + 3600 <= now``
+    (``backend/src/utils/review-http.ts:33-36``). Старые версии троттлера
+    считали календарный час, поэтому на границе часов журнал пустел и jobs
+    выпускал 8 стартов подряд, хотя стенд ещё считал старты предыдущего прогона.
+    """
+    booked = _hour_starts(3, gap=100.0, anchor=NOW - 300.0)
+    window = {"starts": booked}
+    assert NOW % 3600 == 0, "момент теста должен стоять ровно на границе часов"
+    assert starts_in_window(window, NOW) == booked
+    assert next_slot(window, NOW) == pytest.approx(booked[0] + EFFECTIVE_WINDOW_SECONDS)
+
+
+def test_bookings_older_than_the_rolling_window_are_ignored(ledger):
+    """Старше скользящего часа — счёт свободен: старт уходит без паузы."""
+    stale = [NOW - EFFECTIVE_WINDOW_SECONDS - 1.0] * 3
+    assert starts_in_window({"starts": stale}, NOW) == []
+    assert next_slot({"starts": stale}, NOW) == pytest.approx(NOW)
+
+
+def test_overbooked_window_waits_until_enough_bookings_expire(ledger):
+    """Два прогона забронировали больше бюджета: ждём, протухнут трое из пяти."""
+    booked = _hour_starts(5, gap=100.0)
+    window = {"starts": booked}
+    slot = next_slot(window, NOW)
+    # Бюджет 3: чтобы остался один слот, должны выпасть три самые старые брони.
+    assert slot == pytest.approx(booked[2] + EFFECTIVE_WINDOW_SECONDS)
+    assert len(starts_in_window(window, slot)) == 2
 
 
 def test_queue_longer_than_max_wait_fails_fast(ledger, monkeypatch):
     """Очередь длиннее `QA_REG_START_MAX_WAIT` — ошибка, а не вечный сон."""
     monkeypatch.setattr(time, "time", lambda: NOW)
-    write_ledger({"hour": "", "starts": _hour_starts(3)}, ledger)
+    write_ledger({"starts": _hour_starts(3)}, ledger)
     with pytest.raises(RateLimited) as err:
         wait_before_registration_start(ledger, sleep=lambda _s: None)
     message = str(err.value)
@@ -143,11 +179,11 @@ def test_queue_longer_than_max_wait_fails_fast(ledger, monkeypatch):
     assert str(ledger) in message
 
 
-def test_refusal_does_not_burn_slot_in_hour(ledger, monkeypatch):
+def test_refusal_does_not_burn_slot_in_window(ledger, monkeypatch):
     """Отказ ждать не тратит бронь: окно остаётся ровно тем, что было."""
     monkeypatch.setattr(time, "time", lambda: NOW)
     booked = _hour_starts(3)
-    write_ledger({"hour": "", "starts": booked}, ledger)
+    write_ledger({"starts": booked}, ledger)
     with pytest.raises(RateLimited):
         wait_before_registration_start(ledger, sleep=lambda _s: None)
     assert read_ledger(ledger)["starts"] == booked
@@ -161,13 +197,27 @@ def test_broken_ledger_starts_window_from_scratch(ledger):
     assert len(read_ledger(ledger)["starts"]) == 1
 
 
-def test_booking_keeps_only_current_hour(ledger):
-    """Журнал хранит текущее окно: старые часы вычищаются при брони."""
-    previous = NOW - 3600.0
-    window = {"hour": "", "starts": [previous, NOW + 300.0]}
+def test_legacy_hour_field_in_ledger_is_ignored(ledger):
+    """Журналы старого формата с полем ``hour`` читаются и не сбивают окно."""
+    ledger.write_text(json.dumps({"hour": "2026-11-29T21", "starts": [NOW - 30.0]}), encoding="utf-8")
+    window = read_ledger(ledger)
+    assert window == {"starts": [NOW - 30.0]}
+    assert "hour" not in window
+
+
+def test_booking_keeps_only_the_rolling_window(ledger):
+    """Журнал хранит текущее окно: брони старше скользящего часа вычищаются."""
+    stale = NOW - EFFECTIVE_WINDOW_SECONDS - 1.0
+    window = {"starts": [stale, NOW - 30.0, NOW + 300.0]}
     booked = book_slot(window, NOW + 600.0)
-    assert booked["starts"] == [NOW + 300.0, NOW + 600.0]
-    assert booked["hour"] == time.strftime("%Y-%m-%dT%H", time.gmtime(NOW))
+    assert booked["starts"] == [NOW - 30.0, NOW + 300.0, NOW + 600.0]
+    assert "hour" not in booked
+
+
+def test_window_length_matches_the_stand():
+    """Длина окна троттлера не меньше лимита стенда: запас защищает от 429."""
+    assert WINDOW_SECONDS == 3600.0
+    assert EFFECTIVE_WINDOW_SECONDS > WINDOW_SECONDS
 
 
 def test_defaults_respect_the_staging_budget():
