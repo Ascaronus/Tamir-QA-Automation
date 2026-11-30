@@ -20,12 +20,23 @@
 к моменту зонда соседний прогон уже потратил часть из 30 (в БД стенда за тот же
 час видны счётчики до 18 и 15 попаданий).
 
-Второй лимит и есть причина красно-зелёных прогонов: один прогон ``qa-e2e`` делает
-8 стартов, а несколько прогонов подряд (мержи в ``main`` один за другим, rerun,
-запуск с ноутбука) выжигают часовое окно, и следующий прогон получает ``429`` уже
-на первом старте. Поэтому перед каждым стартом ждём по журналу в файле.
+Второй лимит и есть причина красно-зелёных прогонов: один прогон делает 8 стартов
+(регистрационные UI-кейсы плюс API- и интеграционные сценарии — всё в одном
+джобе ``pytest -m "e2e or scenario"``), а несколько прогонов подряд (мержи в ``main``
+один за другим, rerun, запуск с ноутбука) выжигают окно, и следующий прогон
+получает ``429`` уже на первом старте. Поэтому перед каждым стартом ждём по
+журналу в файле.
 
-Журнал — файл, а не переменная процесса: часовое окно стенда общее для всех
+Окно — скользящий час от первого запроса, а не календарный час: ``rateLimit``
+пишет ``created_at`` и чистит строку условием ``created_at + 3600 <= now``
+(``backend/src/utils/review-http.ts:33-36``). Троттлер обязан считать так же.
+Первая версия журнала делила историю по календарным часам (``_hour_key``), и это
+красило прогон 118: ровно на границе часов журнал обнулился, jobs выдал 8
+стартов с интервалом 100 с, а стенд в тот момент всё ещё считал 8 стартов
+предыдущего прогона и руками снятых с прод-прогона зондов — окно ``30`` было
+исчерпано, и первый же старт получил ``429 TOO_MANY_REQUESTS``.
+
+Журнал — файл, а не переменная процесса: окно стенда общее для всех
 процессов и прогонов с этого хоста (pytest, Playwright-релей, cron, rerun,
 локальный запуск). Файл лежит в системном временном каталоге, а не в ``.tmp``
 репозитория: ``actions/checkout`` сносит untracked-файлы воркспейса в начале
@@ -100,8 +111,6 @@ THROTTLE_BACKOFF_SECONDS: tuple[float, ...] = (60.0, 120.0)
 #: Сколько раз отправляем ``start`` при ``429`` по IP (первый + два повтора).
 THROTTLE_ATTEMPTS = 3
 
-_HOURS_CHECKED = 6
-
 
 class RateLimited(QaError):
     """Очередь на ``start`` длиннее ``QA_REG_START_MAX_WAIT``: ждём осмысленный отказ."""
@@ -158,28 +167,48 @@ def ledger_path() -> Path:
     return Path(tempfile.gettempdir()) / LEDGER_FILENAME
 
 
-def _hour_key(moment: float) -> str:
-    """Ключ часового окна по UTC: ``2026-11-29T18``."""
-    return time.strftime("%Y-%m-%dT%H", time.gmtime(moment))
+#: Длина окна лимита стенда: ``created_at + 3600 <= now`` в ``review-http.ts``.
+#: Скользящий час от первого запроса, а не календарный час.
+WINDOW_SECONDS = 3600.0
+
+#: Запас к границе окна: наш журнал живёт на часах раннера, счётчик стенда — на
+#: его собственных. Час расхождения = преждевременный ``429``.
+WINDOW_SLACK_SECONDS = 60.0
+
+#: Полная длина окна, которую держит троттлер.
+EFFECTIVE_WINDOW_SECONDS = WINDOW_SECONDS + WINDOW_SLACK_SECONDS
+
+
+def _starts_of(window: dict[str, Any]) -> list[float]:
+    """Брони журнала как отсортированный список моментов."""
+    raw = window.get("starts") or []
+    return sorted(float(s) for s in raw if isinstance(s, (int, float)))
+
+
+def starts_in_window(window: dict[str, Any], now: float) -> list[float]:
+    """Брони, которые стенд ещё считает: скользящий час, а не календарный."""
+    horizon = now - EFFECTIVE_WINDOW_SECONDS
+    return [s for s in _starts_of(window) if s > horizon]
 
 
 def read_ledger(path: Path | None = None) -> dict[str, Any]:
     """Читает журнал стартов; битый или отсутствующий файл — пустое окно.
 
     Битый JSON не должен ронять прогон: журнал — вспомогательный файл, и
-    честнее начать с чистого окна, чем уронить 147 кейсов.
+    честнее начать с чистого окна, чем уронить 147 кейсов. Поле ``hour`` из
+    старых журналов просто игнорируется: окно больше не календарное.
     """
     target = path or ledger_path()
     try:
         raw = json.loads(target.read_text(encoding="utf-8"))
     except (OSError, ValueError):
-        return {"hour": "", "starts": []}
+        return {"starts": []}
     if not isinstance(raw, dict):
-        return {"hour": "", "starts": []}
+        return {"starts": []}
     starts = raw.get("starts")
     if not isinstance(starts, list):
         starts = []
-    return {"hour": str(raw.get("hour") or ""), "starts": [float(s) for s in starts if isinstance(s, (int, float))]}
+    return {"starts": [float(s) for s in starts if isinstance(s, (int, float))]}
 
 
 def write_ledger(window: dict[str, Any], path: Path | None = None) -> None:
@@ -194,26 +223,31 @@ def write_ledger(window: dict[str, Any], path: Path | None = None) -> None:
 
 
 def next_slot(window: dict[str, Any], now: float) -> float:
-    """Момент, когда следующий ``start`` не нарушит ни интервал, ни бюджет окна."""
-    starts = list(window.get("starts") or [])
-    slot = now
-    for _ in range(_HOURS_CHECKED):
-        in_window = [s for s in starts if _hour_key(s) == _hour_key(slot)]
+    """Момент, когда следующий ``start`` не нарушит ни интервал, ни бюджет окна.
+
+    Считается по скользящему часу, как у стенда: в бюджет попадают все брони
+    позднее ``now - (3600 + запас)``. Если окно забито, ждать нужно не до
+    календарного часа, а до момента, когда «протухнет» ровно столько старых
+    броней, чтобы освободилось место.
+    """
+    budget = starts_per_hour()
+    in_window = starts_in_window(window, now)
+    if len(in_window) < budget:
+        slot = now
         if in_window:
-            slot = max(slot, max(in_window) + min_interval_seconds())
-        if len(in_window) < starts_per_hour():
-            return slot
-        # Окно уже забито бронями — перескакиваем на следующий час.
-        slot = (int(slot // 3600) + 1) * 3600
-    return slot
+            slot = max(now, in_window[-1] + min_interval_seconds())
+        # Освободившееся место могло появиться раньше: сверяемся с краем окна.
+        return slot
+    must_expire = len(in_window) - budget + 1
+    return max(now, in_window[must_expire - 1] + EFFECTIVE_WINDOW_SECONDS)
 
 
 def book_slot(window: dict[str, Any], slot: float) -> dict[str, Any]:
-    """Добавляет бронь в журнал и оставляет только её часовое окно."""
-    starts = list(window.get("starts") or [])
-    starts.append(slot)
-    hour = _hour_key(slot)
-    return {"hour": hour, "starts": [s for s in starts if _hour_key(s) == hour]}
+    """Добавляет бронь в журнал и оставляет только её скользящее окно."""
+    starts = _starts_of(window)
+    starts.append(float(slot))
+    horizon = float(slot) - EFFECTIVE_WINDOW_SECONDS
+    return {"starts": [s for s in starts if s > horizon]}
 
 
 #: Кросс-процессная очередь строится на файле; поток в одном процессе один.
@@ -224,7 +258,7 @@ def wait_before_registration_start(path: Path | None = None, sleep: Callable[[fl
     """Ждёт, пока ``start`` не выйдет за интервал и бюджет окна; вернул паузу.
 
     Бронь уходит в журнал до запроса: второй процесс (rerun, cron, локальный
-    прогон) встанет в очередь за первым, а не полезет в то же часовое окно.
+    прогон) встанет в очередь за первым, а не полезет в то же окно.
     Отказ ждать бронь не тратит — запрос-то не ушел.
 
     Если очередь длиннее ``QA_REG_START_MAX_WAIT``, ждать бессмысленно: jobs
@@ -234,17 +268,20 @@ def wait_before_registration_start(path: Path | None = None, sleep: Callable[[fl
     target = path or ledger_path()
     with _plan_lock:
         window = read_ledger(target)
-        slot = next_slot(window, time.time())
-        waiting = max(0.0, slot - time.time())
+        now = time.time()
+        slot = next_slot(window, now)
+        waiting = max(0.0, slot - now)
         limit = max_wait_seconds()
         if waiting > limit:
+            in_window = starts_in_window(window, now)
+            oldest = f"{time.strftime('%Y-%m-%dT%H:%M:%SZ', time.gmtime(in_window[0]))}" if in_window else "—"
             raise RateLimited(
                 f"Старт регистрации: очередь {waiting:.0f} с, а ждать готовы не больше {limit:.0f} с. "
-                f"Окно стенда registration-send-ip — 30 start-запросов на скользящий час, бюджет QA — "
-                f"{starts_per_hour()}/час, в текущем окне уже {len(window.get('starts') or [])} "
-                f"(окно {window.get('hour') or _hour_key(slot)}, журнал {target}). "
-                f"Прогон дойдёт до старта, когда окно освободится; если лимит стенда "
-                f"поднял команду — поднимите и {STARTS_PER_HOUR_ENV}."
+                f"Окно стенда registration-send-ip — 30 start-запросов на скользящий час от первого "
+                f"запроса, бюджет QA — {starts_per_hour()}/час, в окне уже {len(in_window)} броней, "
+                f"самая старая {oldest} (журнал {target}). "
+                f"Окно освободится, когда у этой брони пройдёт {EFFECTIVE_WINDOW_SECONDS:.0f} с; "
+                f"если команда поднимет лимит стенда — поднимите и {STARTS_PER_HOUR_ENV}."
             )
         write_ledger(book_slot(window, slot), target)
     if waiting > 0:

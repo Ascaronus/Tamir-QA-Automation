@@ -40,12 +40,14 @@
 удаляет созданного покупателя сразу сам (тот же ``DELETE
 /admin/customers/{id}``, что и ``qa_cleanup.py --now``).
 
-Ретранслятор ходит через ``QaHttpClient``, поэтому его ``start`` стоит в общей
-очереди троттлера (``qa/rate_limit.py``) и сам повторяет после ``429`` по
-IP-лимита: очередь переживает перезапуск jobs, потому что журнал — файл. Если
-даже после повторов пришёл не ``200`` (``429``, ``4xx``/``5xx`` или сетевой
-промах ретранслятора), кейс валится с именем причины, а не молчаливым таймаутом
-``wait_for_selector`` — экран кода при ошибке на ``start`` не появится. Журнал
+Ретранслятор ходит через ``QaHttpClient`` и сам повторяет после ``429`` по
+IP-лимита, но в очереди троттлера (``qa/rate_limit.py``) стоит сам кейс, а не
+обработчик ``page.route``: handler не имеет права спать, пока браузер ждёт
+ответ витрины. В CI с ``QA_REG_START_MIN_INTERVAL=100`` сон внутри handler
+встал на 98,8 с — ``start`` ответил ``200`` уже после того, как истёк бюджет
+``wait_for_selector``, и экран кода на скриншоте был отрисован (урок прогона
+118 от 30.11.2026: E2E-33 красный при живом стенде). Бронь очереди уходит до
+``callback`` капчи, handler получает клиента с неспящим pacer. Журнал
 ретранслятора (статус и тело каждого ответа) и скриншот витрины по таймауту
 прикладываются к Allure: без них в ``*-result.json`` только трейс Playwright,
 и причину красного прогона восстанавливать нечем (урок прогона 114, где
@@ -69,6 +71,7 @@ from playwright.sync_api import expect
 from qa.http import QaHttpClient, captcha_bypass_token, with_captcha_bypass
 from qa.mailbox import MailboxUnavailable
 from qa.medusa_admin import MedusaAdminError
+from qa.rate_limit import wait_before_registration_start
 from qa.ui import (
     CODE_SENT_RE,
     REGISTER_ALERT,
@@ -91,6 +94,13 @@ REGISTRATION_PATH_MARK = "store/registration/"
 
 #: Поле кода на экране подтверждения почты (замер 28.11.2026).
 OTP_INPUT = "input[autocomplete='one-time-code']"
+
+#: Бюджет ожидания экрана кода после ``callback`` капчи, мс. Ретранслятор
+#: отвечает на ``start`` за доли секунды (прогон 118: шаг E2E-32 — 2,1 с), так
+#: что 20 с хватало с запасом, пока пауза троттлера не начала жить внутри
+#: ``page.route``. Очередь снова до заявки, но запас оставлен: витрина сама
+#: ждёт ответ своего fetch.
+CODE_SCREEN_TIMEOUT_MS = 30_000
 
 #: Ошибка на экране кода: ``Registration.tsx`` рендерит ``<p role=alert>``
 #: (замер бандла 28.11.2026), ``REGISTER_ALERT`` — это про форму заявки.
@@ -173,6 +183,32 @@ def _stub_turnstile(page) -> None:
     page.route("**/challenges.cloudflare.com/turnstile/**", stub)
 
 
+def _relay_http_client(config) -> QaHttpClient:
+    """Клиент для обработчика ``page.route``: очередь стартов ему не доверена.
+
+    ``pacer`` подменён на неспящий, потому что внутри handler браузер ждёт
+    ответ витрины: пауза троттлера в 100 с (``QA_REG_START_MIN_INTERVAL`` в
+    CI) превращает живую заявку в таймаут ``wait_for_selector`` — так упал
+    E2E-33 в прогоне 118, где ``start`` вернулся ``200`` через 98,8 с после
+    начала шага. Место в очереди занимает кейс (``_reserve_registration_start``),
+    а handler отвечает сразу.
+    """
+    return QaHttpClient(config.api_url, pacer=lambda *args, **kwargs: 0.0)
+
+
+def _reserve_registration_start(relay_log: dict[str, str]) -> None:
+    """Встать в очередь троттлера до того, как витрина отправит ``start``.
+
+    Бронь та же и в том же журнале, что у ``qa.http``, просто вне обработчика
+    ``page.route``. Пауза здесь безвредна: браузер ещё не ждёт ответ, а шаг
+    Allure её переживёт. ``RateLimited`` из троттлера — отказ осмысленный:
+    окно ``start`` исчерпано другим прогоном, кейс остаётся красным с этим
+    текстом, а не с таймаутом ожидания экрана кода.
+    """
+    waited = wait_before_registration_start()
+    relay_log["pacer"] = f"бронь start: пауза {waited:.1f} с до запроса витрины"
+
+
 def _relay_registration_requests(page, config) -> dict[str, str]:
     """Перехватить ``store/registration/*`` и переправить их прямо на API-хост.
 
@@ -188,7 +224,7 @@ def _relay_registration_requests(page, config) -> dict[str, str]:
     «уронить» тест — исключение перехватывает сам Playwright, и на выходе был бы
     только таймаут ``wait_for_selector`` без объяснения.
     """
-    api_http = QaHttpClient(config.api_url)
+    api_http = _relay_http_client(config)
     cookie_domain = urlsplit(config.web_url).hostname or "test.tamir.rs"
     relay_log: dict[str, str] = {}
 
@@ -206,6 +242,11 @@ def _relay_registration_requests(page, config) -> dict[str, str]:
                 json=with_captcha_bypass(body),
                 timeout=25,
                 allow_redirects=False,
+                # pace=False: ни очередь, ни повтор после 429 не спят внутри
+                # page.route — браузер в этот момент ждёт ответ витрины. Очередь
+                # берёт кейс (_reserve_registration_start), а 429 стенда уходит
+                # витрине как есть и называется причиной падения (_assert_relay_ok).
+                pace=False,
             )
             # Куки витрины (``medusa_customer``) живут на хосте витрины: переносим
             # их в контекст браузера, иначе вход после verify не запомнится.
@@ -230,11 +271,11 @@ def _relay_registration_requests(page, config) -> dict[str, str]:
             line = f"{segment}: {upstream.status_code} {upstream.text[:160]}"
             relay_log["responses"] = f"{relay_log.get('responses', '')}{line}\n"
             if upstream.status_code == 429:
-                # Сюда доходит только упёршийся в лимит стенда: очередь и повторы
-                # после IP-лимита делает троттлер в ``qa.http``. Ответ отдаётся
-                # витрине как есть (она покажет alert), а причину записываем в
-                # журнал — кейс назовёт её сам, иначе тест выглядел бы как
-                # молчаливый таймаут ``wait_for_selector``.
+                # Сюда доходит ответ стенда: handler не повторяет и не спит
+                # (pace=False), иначе пауза снова живёт внутри page.route. Ответ
+                # отдаётся витрине как есть (она покажет alert), а причину
+                # записываем в журнал — кейс назовёт её сам (``_assert_relay_ok``),
+                # иначе тест выглядел бы как молчаливый таймаут.
                 relay_log["throttled"] = line
             elif upstream.status_code >= 400 and segment == "start":
                 # Экран кода витрина показывает только после ``200`` на ``start``,
@@ -272,17 +313,18 @@ def _assert_relay_ok(relay_log: dict[str, str]) -> None:
     """Назвать причину красным, если бэкенд ответил не ``200`` на ``start``.
 
     Вызывается и по таймауту ожидания экрана кода, и после успешного ожидания:
-    очередь троттлера и его повторы обычно не доводят до ``429``, но если
-    часовое окно ``start`` на IP израсходовано другим прогоном, кейс обязан
-    назвать это прямо, а не «таймаутом ``wait_for_selector``». Тот же смысл для
-    любой другой ошибки на ``start`` — экран кода после неё не появляется.
+    очередь троттлера кейс берёт до ``callback`` капчи, так что ``429`` сюда
+    приходит только когда скользящее часовое окно ``start`` на IP исчерпано
+    другим прогоном — кейс обязан назвать это прямо, а не «таймаутом
+    ``wait_for_selector``». Тот же смысл для любой другой ошибки на ``start`` —
+    экран кода после неё не появляется.
     """
     _attach_relay_log(relay_log)
     if "throttled" in relay_log:
         pytest.fail(
             "витрина получила 429 от лимита стартов регистрации ("
-            f"{relay_log['throttled']}): часовое окно start на IP исчерпано — "
-            "см. qa/rate_limit.py и журнал троттлера"
+            f"{relay_log['throttled']}): скользящее часовое окно start на IP "
+            "исчерпано другим прогоном — см. qa/rate_limit.py и журнал троттлера"
         )
     if "start_failed" in relay_log:
         pytest.fail(f"стенд ответил ошибкой на start — экрана кода не будет: "
@@ -300,6 +342,37 @@ def _attach_page_screenshot(page) -> None:
         pass  # скриншот — диагностика, а не смысл проверки
 
 
+def _explain_missing_code_screen(relay_log: dict[str, str]) -> None:
+    """Назвать красным именно то, что случилось с ``start``, если экрана кода нет.
+
+    ``_assert_relay_ok`` ловит ``429``/``4xx``/``5xx`` и сетевой промах, но у
+    прогона 118 ни одного из них не было: ``start`` ответил ``200`` с
+    ``challenge_id``, а экрана кода тест не дождётся, потому что ответ пришёл
+    позже бюджета ожидания. Молчаливый ``PlaywrightTimeoutError`` такую картину
+    не описывает — по нему непонятно, виноват стенд, витрина или сам тест.
+
+    Журнал к этому моменту уже приложен ``_assert_relay_ok``.
+    """
+    pacer = relay_log.get("pacer", "бронь очереди не заводилась")
+    responses = relay_log.get("responses", "").strip()
+    started = next((line for line in responses.splitlines()
+                    if line.startswith("start: 200")), "")
+    if started:
+        pytest.fail(
+            f"{started} — бэкенд принял заявку, но экран кода не появился за "
+            f"{CODE_SCREEN_TIMEOUT_MS // 1000} с. Витрина рисует его только после "
+            "того, как её fetch дождётся ответа: если ответ идёт дольше бюджета, "
+            "скриншот покажет уже отрисованный экран (прогон 118, E2E-33). "
+            f"{pacer}"
+        )
+    if not responses:
+        pytest.fail(
+            "витрина не отправила ни одного запроса store/registration — заявка "
+            f"не дошла до бэкенда ({pacer})"
+        )
+    pytest.fail(f"экран кода не появился, журнал ретранслятора: {responses} ({pacer})")
+
+
 def _pass_captcha_gate(page, store: Storefront, relay_log: dict[str, str]) -> None:
     """Дождаться модалки капчи, вызвать ``callback`` заглушки, увидеть экран кода.
 
@@ -310,22 +383,28 @@ def _pass_captcha_gate(page, store: Storefront, relay_log: dict[str, str]) -> No
     Если экран кода не появился, к моменту таймаута ``start`` уже отработан —
     поэтому сначала прикладываем скриншот и журнал ретранслятора, а если
     журнал объясняет причину (``429``/``4xx``/``5xx`` на ``start``), падаем с
-    ней, а не с «голым» таймаутом Playwright.
+    ней, а не с «голым» таймаутом Playwright. Объяснение обязан дать и случай
+    ``200`` без экрана: именно так выглядел красный E2E-33 в прогоне 118.
+
+    Очередь троттлера берётся до ``callback``: после него витрина отправляет
+    ``start`` немедленно, а пауза внутри обработчика ``page.route`` съедает
+    бюджет ожидания экрана кода.
     """
     gate = store.wait_for_captcha_gate()
     assert gate, "модалка «Bezbednosna provera» так и не появилась"
     page.wait_for_function("() => !!window.__ts", timeout=10_000)
+    _reserve_registration_start(relay_log)
     try:
         page.evaluate("(token) => window.__ts.callback && window.__ts.callback(token)",
                       STUB_TURNSTILE_TOKEN)
     except PlaywrightError:
         pass  # submit мог успеть унести execution context
     try:
-        page.wait_for_selector(OTP_INPUT, timeout=20_000)
+        page.wait_for_selector(OTP_INPUT, timeout=CODE_SCREEN_TIMEOUT_MS)
     except PlaywrightTimeoutError:
         _attach_page_screenshot(page)
         _assert_relay_ok(relay_log)  # назовёт 429/4xx/5xx start, если он был
-        raise
+        _explain_missing_code_screen(relay_log)  # назовёт 200 без экрана кода
     expect(page.get_by_text(CODE_SENT_RE).first).to_be_visible(timeout=10_000)
 
 
