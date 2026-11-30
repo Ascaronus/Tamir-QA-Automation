@@ -64,8 +64,9 @@ UNAUTHENTICATED_BODY_KEYS = {"message"}
 def buyer_token(api_client: MedusaStoreClient) -> str:
     """Токен покупателя стенда; ``api_client`` — чтобы ход был через общий транспорт.
 
-    Один вход на прогон обязателен: ``/auth/customer/emailpass`` на стенде
-    ограничен пятью попытками в час, а тестов, которым нужен покупатель, несколько.
+    Один вход на прогон обязателен: ``/auth/customer/emailpass`` считает неудачные
+    попытки (5 на связку email+IP и 30 на IP за скользящий час), а тестов, которым
+    нужен покупатель, несколько.
     """
     email = (os.getenv("QA_WEB_EMAIL") or "").strip()
     password = os.getenv("QA_WEB_PASSWORD") or ""
@@ -77,7 +78,7 @@ def buyer_token(api_client: MedusaStoreClient) -> str:
         json={"email": email, "password": password},
     )
     if response.status_code == 429:
-        pytest.skip("превышен лимит входов на стенде (5 в час) — вишлист не проверяем")
+        pytest.skip("стенд заблокировал вход по лимиту неудачных попыток — вишлист не проверяем")
     if response.status_code != 200:
         pytest.fail(f"вход покупателем не получился: HTTP {response.status_code} {response.text[:120]}")
     token = (response.json() or {}).get("token") or ""
