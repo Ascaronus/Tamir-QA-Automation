@@ -6,6 +6,8 @@
 
 from __future__ import annotations
 
+from types import SimpleNamespace
+
 import pytest
 import requests
 
@@ -16,7 +18,7 @@ from qa.config import (
     require_allowed_target,
     site_origin_for,
 )
-from qa.http import QaHttpClient
+from qa.http import GUARD_COOKIE, STAGING_API, QaHttpClient, StagingApiAdapter, staging_guard_cookie
 
 pytestmark = pytest.mark.unit
 
@@ -189,3 +191,47 @@ def test_production_url_in_env_is_still_refused(monkeypatch) -> None:
     monkeypatch.setenv("WEB_URL", "https://tamir.rs")
     with pytest.raises(RuntimeError):
         load_config()
+
+
+def test_login_uses_staging_and_keeps_the_medusa_session_separate(monkeypatch):
+    """Пароль вводится на точном origin стенда, cookie приходит от штатной формы."""
+    monkeypatch.setenv("QA_STAGING_GUARD_PASSWORD", "fixture-only")
+
+    def check(session, url, **options):
+        assert url == STAGING_API + "/guard/check" and options["allow_redirects"] is False
+        return SimpleNamespace(status_code=200, json=lambda: {"enabled": True, "allowed": False})
+
+    def login(session, url, **options):
+        assert url == STAGING_API + "/guard/login" and options["allow_redirects"] is False
+        assert options["json"] == {"password": "fixture-only"}
+        return SimpleNamespace(status_code=200, cookies={GUARD_COOKIE: "fixture-cookie"})
+
+    monkeypatch.setattr(requests.Session, "get", check)
+    monkeypatch.setattr(requests.Session, "post", login)
+    assert staging_guard_cookie.__wrapped__() == "fixture-cookie"
+
+
+def test_gate_requires_a_secret_only_if_access_is_denied(monkeypatch):
+    """Отсутствующий пароль останавливает прогон только при активном барьере."""
+    monkeypatch.delenv("QA_STAGING_GUARD_PASSWORD", raising=False)
+    monkeypatch.setenv("QA_CHECK_STAGING_GUARD", "1")
+    check = SimpleNamespace(status_code=404, json=lambda: {"enabled": True, "allowed": False})
+    monkeypatch.setattr(requests.Session, "get", lambda *a, **kw: check)
+    assert staging_guard_cookie.__wrapped__() is None
+    check.status_code = 200
+    with pytest.raises(RuntimeError, match="QA_STAGING_GUARD_PASSWORD"):
+        staging_guard_cookie.__wrapped__()
+
+
+@pytest.mark.parametrize("url,expected", [
+    (STAGING_API + "/store/regions", "session=abc; tamir_guard=fixture-cookie"),
+    ("https://test.tamir.rs/", "session=abc"),
+    ("https://api.tamir.rs/", "session=abc"),
+    ("http://test-api.tamir.rs/", "session=abc"),
+])
+def test_guard_cookie_only_goes_to_staging_api(monkeypatch, url, expected):
+    """Cookie барьера прикладывается только к HTTPS API стенда."""
+    monkeypatch.setattr("qa.http.staging_guard_cookie", lambda: "fixture-cookie")
+    req = requests.Request("GET", url, headers={"Cookie": "session=abc"}).prepare()
+    StagingApiAdapter().add_headers(req)
+    assert req.headers["Cookie"] == expected

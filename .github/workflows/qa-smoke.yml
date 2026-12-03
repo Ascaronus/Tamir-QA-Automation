@@ -65,6 +65,8 @@ jobs:
     runs-on: [self-hosted, linux, tamir-qa]
     env:
       # Значения — только в GitHub Actions secrets; здесь лишь имена переменных.
+      QA_CHECK_STAGING_GUARD: "1"
+      QA_STAGING_GUARD_PASSWORD: ${{ secrets.QA_STAGING_GUARD_PASSWORD }}
       MEDUSA_PUBLISHABLE_API_KEY: ${{ secrets.MEDUSA_PUBLISHABLE_API_KEY }}
       # Профиль покупателя стенда нужен api-проверкам вишлиста
       # (tests/api/test_wishlist_api.py): без этих переменных fixture buyer_token
@@ -194,6 +196,8 @@ jobs:
       # учётки — только в secrets; здесь лишь имена переменных.
       WEB_URL: ${{ vars.WEB_URL }}
       API_URL: ${{ vars.API_URL }}
+      QA_CHECK_STAGING_GUARD: "1"
+      QA_STAGING_GUARD_PASSWORD: ${{ secrets.QA_STAGING_GUARD_PASSWORD }}
       MEDUSA_PUBLISHABLE_API_KEY: ${{ secrets.MEDUSA_PUBLISHABLE_API_KEY }}
       MEDUSA_ADMIN_EMAIL: ${{ secrets.MEDUSA_ADMIN_EMAIL }}
       MEDUSA_ADMIN_PASSWORD: ${{ secrets.MEDUSA_ADMIN_PASSWORD }}
