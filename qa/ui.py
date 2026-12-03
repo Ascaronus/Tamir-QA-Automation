@@ -424,6 +424,36 @@ class Storefront:
     def cart_is_empty(self) -> bool:
         return self.page.locator(CART_EMPTY).count() > 0
 
+    def clear_cart(self, max_lines: int = 25, timeout_s: float = 10.0) -> int:
+        """Снимает кнопкой удаления все позиции открытой корзины; возвращает число снятых.
+
+        Нужен там, где аккаунт постоянный: Medusa при входе отдаёт покупателю его же
+        незавершённую корзину, и в ней лежат остатки упавших тестов (сами корзины в
+        Medusa 2.13 не удалить — см. ``scripts/qa_cleanup.py``). Работаем через UI:
+        удалённые позиции витрина снимает своим же запросом со своей сессией.
+        """
+        removed = 0
+        while removed < max_lines:
+            lines = self.cart_lines()
+            try:
+                before = lines.count()
+            except Exception:  # noqa: BLE001 — страница перерисовывается
+                break
+            if before == 0:
+                break
+            try:
+                with self.page.expect_response(
+                    lambda r: "/line-items" in r.url and r.request.method == "DELETE",
+                    timeout=30_000,
+                ):
+                    lines.first.locator(CART_REMOVE).first.click()
+            except Exception:  # noqa: BLE001 — позиция могла уйти из DOM раньше ответа
+                pass
+            if not self.wait_until(lambda: self.cart_line_count() < before, timeout_s):
+                break
+            removed += 1
+        return removed
+
     def cart_id(self) -> str | None:
         """Имя гостевой корзины из localStorage — нужно, чтобы убрать за собой."""
         return self.page.evaluate(f"() => localStorage.getItem({CART_ID_KEY!r})")
