@@ -21,17 +21,8 @@
   id плохого формата → 400 ``INVALID_PRODUCT``; тело без ``product_id`` →
   400 ``INVALID_PRODUCT``; лишние поля в теле (``customer_id``) → 400
   ``INVALID_BODY``; ``product_id`` в пути не читается из query.
-* **Отклонение от контракта (BUG-кандидат).** Без токена ручки отдают 401 с
-  телом middleware ``{"message": "Unauthorized"}`` вместо ожидаемого
-  ``{"code": "LOGIN_REQUIRED"}`` — поля ``code`` в ответе нет, поэтому
-  клиент отличает «нужен вход» только по HTTP-коду.
-* **Отклонение от контракта (BUG-кандидат).** Тело запроса больше ~2 КБ не
-  отсекается как 4xx: ``product_id`` в 3000 символов (тело ~3 КБ) даёт
-  HTTP 500 ``unknown_error`` вместо ожидаемых 413/400. Границу замеряли на
-  теле с лишним полем: до ~1.9 КБ включительно — честный 400
-  ``INVALID_BODY``, от ~2.0 КБ — уже 500. Длина в *пути* лимита тела не
-  касается: ``DELETE`` с 3 КБ в пути остаётся 400 ``INVALID_PRODUCT``.
-  Проверка — ``test_oversized_body_returns_500_on_staging``.
+* Без авторизации все три маршрута возвращают 401 LOGIN_REQUIRED.
+* Тело POST больше 2 КиБ возвращает 413 PAYLOAD_TOO_LARGE.
 
 Запросы идут через ``QaHttpClient`` (он режет прод-хосты и подставляет
 publishable-ключ витрины); авторизация — покупатель из ``QA_WEB_EMAIL``:
@@ -53,9 +44,6 @@ from qa.medusa_store import MedusaStoreClient
 
 pytestmark = [pytest.mark.api]
 
-#: Ответы ``/store/wishlist`` без ``Authorization`` отдаёт middleware, а не ручка:
-#: кода ошибки в теле нет (см. модульный докстринг), поэтому здесь только текст.
-UNAUTHENTICATED_BODY_KEYS = {"message"}
 
 
 # --------------------------------------------------------------------------- вход
@@ -307,28 +295,13 @@ def test_add_foreign_customer_id_returns_400(wl: WishlistApi, wishlist: list[str
     assert wl.list()["product_ids"] == wishlist, "чужой customer_id что-то добавил в наш список"
 
 
-def test_oversized_body_returns_500_on_staging(wl: WishlistApi, wishlist: list[str],
-                                               product_id: str, steps) -> None:
-    """Большое тело (несколько КБ) стенд валит в 500 вместо 4xx — отклонение.
-
-    Замерено на стенде: ``product_id`` в 2000 символов (тело ~2 КБ) ещё
-    обрабатывается как обычно → 400 ``INVALID_PRODUCT``; ``product_id`` в 3000
-    символов (тело ~3 КБ) и лишнее поле от ~2 КБ → HTTP 500
-    ``unknown_error``. По контракту здесь должен быть 4xx (413 Payload Too
-    Large или 400 ``INVALID_BODY``) — это BUG-кандидат: невалидный запрос не
-    должен ронять ручку, а такой 500 маскируется клиенту под сбой сети.
-
-    Тест зафиксирован на факте стенда: когда бэкенд начнёт отвечать 4xx, тест
-    упадёт и попросит обновить ожидание.
-    """
+def test_oversized_body_returns_413(wl: WishlistApi, wishlist: list[str], steps) -> None:
+    """Проверяем обе стороны лимита тела запроса и сохранность избранного."""
     with steps("product_id 3000 символов (тело ~3 КБ)"):
         response = wl.add_raw({"product_id": "prod_" + "a" * 3000})
 
-    assert response.status_code == 500, (
-        f"факт стенда — HTTP 500; если стало {response.status_code}, бэкенд починили: "
-        f"обнови ожидание на 4xx. Ответ: {response.text[:120]}"
-    )
-    assert response.json().get("code") == "unknown_error", response.text[:120]
+    assert response.status_code == 413, response.text[:120]
+    assert response.json().get("code") == "PAYLOAD_TOO_LARGE"
 
     with steps("product_id 2000 символов (тело под лимитом) остаётся 400"):
         under_limit = wl.add_raw({"product_id": "prod_" + "a" * 2000})
@@ -397,12 +370,7 @@ def test_remove_malformed_product_returns_400(wl: WishlistApi, wishlist: list[st
 
 def test_requires_authentication(api_client: MedusaStoreClient, product_id: str,
                                  steps) -> None:
-    """Без ``Authorization`` все три ручки отдают 401 — чужой вишлист не читается.
-
-    Тело 401 отдаёт middleware (``{"message": "Unauthorized"}``): поля ``code``
-    в нём нет, хотя по контракту ждём ``LOGIN_REQUIRED`` — отклонение отмечено
-    в докстринге модуля как BUG-кандидат.
-    """
+    """Без авторизации все операции избранного требуют входа."""
     http = api_client.client
     with steps("GET /store/wishlist без токена"):
         get_response = http.get("/store/wishlist")
@@ -416,13 +384,8 @@ def test_requires_authentication(api_client: MedusaStoreClient, product_id: str,
         delete_response = http.delete(f"/store/wishlist/{product_id}")
     assert delete_response.status_code == 401, delete_response.text
 
-    body = get_response.json()
-    assert set(body) == UNAUTHENTICATED_BODY_KEYS, (
-        "тело 401 изменилось: сверяем с контрактом " + str(body)
-    )
-    assert body.get("code") != "LOGIN_REQUIRED", (
-        "401 больше неmiddleware: сверяем тело с контрактом (ожидали code=LOGIN_REQUIRED)"
-    )
+    for response in (get_response, post_response, delete_response):
+        assert response.json().get("code") == "LOGIN_REQUIRED", response.text[:120]
 
 
 # --------------------------------------------------------------------------- уборка

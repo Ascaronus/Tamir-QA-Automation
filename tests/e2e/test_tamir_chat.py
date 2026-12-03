@@ -16,11 +16,7 @@ from qa.ui import (
 pytestmark = [pytest.mark.e2e]
 
 # ЗАМЕТКИ ПО КОНТРАКТУ (отправлены в отчёт, тест их не проверяет):
-# 1) CHAT_CLOSE_BUTTONS = CHAT_PANEL + " button:not([name=chat-message]):not([type=submit])"
-#    сверхмеряет: в DOM панели под ним и настоящий «×»/«Zatvori», и disabled-сабмит
-#    «Započni razgovor» (он вне формы с name=chat-message и без type=submit). Реальная
-#    кнопка закрытия — `<button type="button" class="icon-button" aria-label="Zatvori">`
-#    стоит первой, поэтому везде берём .first.
+# 1) Кнопка запуска гостевого чата отправляет форму и исключается из CHAT_CLOSE_BUTTONS.
 # 2) Гость до начала разговора видит в панели форму Ime/Email/Telefon: привета нет,
 #    `input[name=chat-message]` (CHAT_INPUT) отсутствует (count=0), поэтому ни текст
 #    приветствия, ни CHAT_INPUT не проверяем. `div.tamir-chat-messages[role=log]` при этом
