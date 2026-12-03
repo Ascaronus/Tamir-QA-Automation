@@ -16,6 +16,8 @@ from __future__ import annotations
 
 import os
 import time
+from functools import lru_cache
+from urllib.parse import urlsplit
 from typing import Any, Callable
 
 import requests
@@ -54,6 +56,50 @@ DEFAULT_USER_AGENT = (
 )
 
 
+STAGING_API = "https://test-api.tamir.rs"
+GUARD_COOKIE = "tamir_guard"
+
+
+def is_staging_api(url: str) -> bool:
+    parsed = urlsplit(url)
+    return parsed.scheme == "https" and parsed.netloc.lower() == "test-api.tamir.rs"
+
+
+@lru_cache(maxsize=1)
+def staging_guard_cookie() -> str | None:
+    """Use the staging gate's login form once per test process."""
+    password = os.getenv("QA_STAGING_GUARD_PASSWORD")
+    if not password and os.getenv("QA_CHECK_STAGING_GUARD") != "1":
+        return None
+    with requests.Session() as gate:
+        gate.headers.update({"User-Agent": DEFAULT_USER_AGENT, "Accept": "application/json"})
+        check = gate.get(f"{STAGING_API}/guard/check", allow_redirects=False, timeout=DEFAULT_TIMEOUT)
+        # Medusa handles this URL as an absent route when this runner already has access.
+        if check.status_code == 404:
+            return None
+        if check.status_code != 200 or check.json().get("allowed") is not False:
+            raise RuntimeError(f"Unexpected response from staging /guard/check (HTTP {check.status_code})")
+        if not password:
+            raise RuntimeError("Staging requires the QA_STAGING_GUARD_PASSWORD Actions secret")
+        response = gate.post(f"{STAGING_API}/guard/login", json={"password": password},
+                             allow_redirects=False, timeout=DEFAULT_TIMEOUT)
+        cookie = response.cookies.get(GUARD_COOKIE)
+        if response.status_code != 200 or not cookie:
+            raise RuntimeError(f"Staging guard login failed (HTTP {response.status_code}); check QA_STAGING_GUARD_PASSWORD")
+        return cookie
+
+
+class StagingApiAdapter(requests.adapters.HTTPAdapter):
+    def add_headers(self, request, **kwargs):
+        super().add_headers(request, **kwargs)
+        if is_staging_api(request.url):
+            cookie = staging_guard_cookie()
+            if cookie:
+                existing = request.headers.get("Cookie")
+                value = f"{GUARD_COOKIE}={cookie}"
+                request.headers["Cookie"] = f"{existing}; {value}" if existing else value
+
+
 def captcha_bypass_token() -> str:
     """Токен обхода капчи или пустая строка, если переменная не задана."""
     return (os.getenv(CAPTCHA_BYPASS_ENV) or "").strip()
@@ -88,6 +134,7 @@ class QaHttpClient:
         self.base_url: str = base_url.rstrip("/")
         self.timeout: float = timeout
         self.session: requests.Session = requests.Session()
+        self.session.mount(STAGING_API + "/", StagingApiAdapter())
         self.session.verify = True
         self.session.headers.update({"User-Agent": DEFAULT_USER_AGENT})
         # Ретраев по умолчанию нет (transport adapter не меняем): smoke-проверки

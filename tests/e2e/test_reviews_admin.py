@@ -160,9 +160,9 @@ def admin_credentials() -> tuple[str, str]:
 
 
 @pytest.fixture(scope="module")
-def reviews_admin_context(browser, config: QaConfig, admin_credentials: tuple[str, str]):
+def reviews_admin_context(admin_browser_context, config: QaConfig, admin_credentials: tuple[str, str]):
     """Один авторизованный контекст на модуль: вход выполняется ровно один раз."""
-    context = browser.new_context(viewport={"width": 1440, "height": 900})
+    context = admin_browser_context()
     page = context.new_page()
     try:
         page.goto(_admin_url(config, LOGIN_PATH), wait_until="domcontentloaded")

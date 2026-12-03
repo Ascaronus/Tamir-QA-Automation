@@ -194,9 +194,9 @@ def admin_credentials() -> tuple[str, str]:
 
 
 @pytest.fixture(scope="session")
-def admin_context(browser, config: QaConfig, admin_credentials: tuple[str, str]):
+def admin_context(admin_browser_context, config: QaConfig, admin_credentials: tuple[str, str]):
     """Один авторизованный контекст на прогон: вход выполняется ровно один раз."""
-    context = browser.new_context(viewport={"width": 1440, "height": 900})
+    context = admin_browser_context()
     page = context.new_page()
     try:
         page.goto(_admin_url(config, LOGIN_PATH), wait_until="domcontentloaded")
@@ -211,9 +211,9 @@ def admin_context(browser, config: QaConfig, admin_credentials: tuple[str, str])
 
 
 @pytest.fixture
-def anon_admin_page(browser, config: QaConfig):
+def anon_admin_page(admin_browser_context, config: QaConfig):
     """Страница админки без сессии: guards и неверный пароль."""
-    context = browser.new_context(viewport={"width": 1440, "height": 900})
+    context = admin_browser_context()
     page = context.new_page()
     try:
         yield page

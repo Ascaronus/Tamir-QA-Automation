@@ -9,7 +9,7 @@ import pytest
 
 from qa import net
 from qa.config import QaConfig, load_config
-from qa.http import QaHttpClient
+from qa.http import GUARD_COOKIE, STAGING_API, QaHttpClient, is_staging_api, staging_guard_cookie
 from qa.report_labels import apply_allure_labels
 from qa.steps import dump as dump_steps, has_recorded
 from qa.steps import tracked_step
@@ -29,6 +29,28 @@ def _host_overrides(config: QaConfig) -> None:
     фикстура не делает ничего; тот же список уходит флагам Chromium ниже.
     """
     net.install_getaddrinfo_patch(config.host_overrides)
+
+
+@pytest.fixture(scope="session", autouse=True)
+def _check_staging_access(config, _host_overrides):
+    if os.getenv("QA_CHECK_STAGING_GUARD") == "1" and is_staging_api(config.api_url):
+        try:
+            staging_guard_cookie()
+        except (RuntimeError, ValueError, OSError) as exc:
+            pytest.exit(f"Staging access check failed: {exc}", returncode=1)
+
+
+@pytest.fixture(scope="session")
+def admin_browser_context(browser, config, _host_overrides):
+    def create():
+        context = browser.new_context(viewport={"width": 1440, "height": 900})
+        cookie = staging_guard_cookie() if is_staging_api(config.api_url) else None
+        if cookie:
+            context.add_cookies([{"url": STAGING_API + "/", "name": GUARD_COOKIE,
+                                  "value": cookie, "httpOnly": True, "secure": True, "sameSite": "Lax"}])
+        return context
+
+    return create
 
 
 # --------------------------------------------------------------------------- вкладки отчёта
