@@ -89,7 +89,9 @@ def _open_widget_and_start(shop: Storefront) -> None:
     with allure.step("Завести гостевую переписку (имя + e-mail)"):
         page.locator(CHAT_GUEST_NAME_INPUT).fill("QA Chat Image Bot")
         page.locator(CHAT_GUEST_EMAIL_INPUT).fill(_guest_email())
-        page.locator(CHAT_START_BUTTON).click()
+        start = page.locator(CHAT_START_BUTTON)
+        assert start.get_attribute("type") == "submit"
+        start.click()
         page.locator(CHAT_COMPOSE).wait_for(state="visible", timeout=15_000)
 
 

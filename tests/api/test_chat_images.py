@@ -6,7 +6,7 @@
 поток удаляется ``POST /store/chat/delete`` в финализаторе фикстуры — переписка
 не остаётся на стенде даже если тест упал в середине.
 
-Контракт, проверенный живыми запросами на ``test-api.tamir.rs`` (2026-11-27):
+Контракт загрузки на стенде:
 
 * png / jpeg / webp (data-url, декодируются в ~2-90 КБ) -> ``200`` с телом
   ``{"id": <message id>}``; пустой ``text`` рядом с картинкой разрешён;
@@ -16,9 +16,7 @@
   (``backend/src/utils/chat/images.ts``);
 * png весом больше 6 MiB -> его data-url (~8 МБ) не проходит лимит тела маршрута
   ``image-message`` (``bodyParser`` = 7 MiB, ``backend/src/api/middlewares.ts``):
-  ``413`` и ``{"code": "PAYLOAD_TOO_LARGE"}``. Так что у очень больших файлов
-  падает сначала Medusa, а правило чата до них просто не доезжает — коды разные,
-  и оба не 5xx;
+  возвращается тот же код ``CHAT_IMAGE_TOO_LARGE`` и статус 413;
 * gif (формат вне белого списка) и pdf, притворившийся png, -> ``400`` и
   ``{"code": "CHAT_IMAGE_INVALID"}``: бэкенд смотрит на содержимое, а не только
   на mime, поэтому 500 здесь нет и быть не должно;
@@ -236,30 +234,15 @@ def test_image_over_five_mebibytes_rejected(guest_thread, steps):
 
 @allure.severity(allure.severity_level.NORMAL)
 def test_body_over_route_limit_rejected_without_server_error(guest_thread, steps):
-    """Огромный png отсекает лимит тела маршрута (7 MiB): 413 PAYLOAD_TOO_LARGE, не 500.
-
-    Проверенное поведение стенда: data-url от png в 6 MiB весит ~8 МБ и не доходит
-    до правила чата про 5 MiB — Medusa отвечает ``PAYLOAD_TOO_LARGE``. Это не баг
-    (ответ корректный 4xx), но фронтенд и чат описывают пользователю лимит «5 МБ»,
-    а реальная граница отказа тела запроса — 7 МБ тела, о чём говорит код ответа.
-    """
+    """Превышение лимита тела и лимита изображения даёт одинаковый код."""
     raw = png_over_body_limit()
     image = data_url("image/png", raw)
 
     with steps(f"отправить png {len(raw)} байт (data-url ~{len(image) // 1024} КБ)",
-               "413 и код PAYLOAD_TOO_LARGE (лимит тела маршрута), не 5xx"):
+               "413 и код CHAT_IMAGE_TOO_LARGE (лимит тела маршрута), не 5xx"):
         response = guest_thread.send_image(image)
-        assert 400 <= response.status_code < 500, (
-            f"огромное тело вернуло {response.status_code} (код={_code_of(response)!r}) — "
-            f"ожидался 4xx, не ответ сервера: {response.text[:300]!r}"
-        )
-        assert response.status_code == 413, (
-            f"ожидался 413 PAYLOAD_TOO_LARGE, получился {response.status_code}: {response.text[:200]!r}"
-        )
-        assert _code_of(response) == "PAYLOAD_TOO_LARGE", (
-            f"код ошибки {_code_of(response)!r}, ожидался PAYLOAD_TOO_LARGE — если лимит тела "
-            "подняли, тест нужно перевести на CHAT_IMAGE_TOO_LARGE"
-        )
+        assert response.status_code == 413, response.text[:200]
+        assert _code_of(response) == "CHAT_IMAGE_TOO_LARGE", response.text[:200]
 
 
 @allure.severity(allure.severity_level.CRITICAL)

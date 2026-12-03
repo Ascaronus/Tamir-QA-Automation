@@ -13,14 +13,14 @@
 * в шапке вместо категории-навигации бургер ``header.shop-header button.mobile-menu``
   (44x44, ``aria-haspopup="dialog"``, ``aria-controls="store-sidebar"``), открывает
   нативный ``<dialog id="store-sidebar">`` с тремя ссылками; закрывается кнопкой
-  ``aria-label="Zatvori"``. КАНДИДАТ В БАГИ: у бургера никогда нет ``aria-expanded``;
+  ``aria-label="Zatvori"``. состояние бургера отражается в ``aria-expanded``;
 * форма поиска ``form.catalog-search`` на мобильном живёт НЕ в шапке, а в тулбаре
   ``div.catalog-toolbar`` (на ``/rs`` — y≈644, ниже первого экрана). КАНДИДАТ В БАГИ:
   поиск недоступен из шапки и из бургер-меню;
 * ``button.catalog-filter-toggle`` открывает ``dialog.filter-drawer`` шириной ровно 390
-  (панель влезает, скролла нет). КАНДИДАТ В БАГИ: у тумблера тоже нет ``aria-expanded``;
+  (панель влезает, скролла нет). тумблер отражает состояние в ``aria-expanded``;
 * PDP: галерея ``button.product-hero`` (280x350) и превью ``button.product-thumbnail``
-  рендерятся, но превью на мобильном всего 24x32. КАНДИДАТ В БАГИ: тач-цель меньше 44px;
+  рендерятся, тач-цель каждого превью не меньше 44×44 px;
 * ``div.header-categories`` при 390 имеет ``display: none`` — десктопная навигация.
 
 Гость, кроме E2E-35: остальные тесты ничего не покупают, не логинимся (лимит входов
@@ -35,6 +35,7 @@ import secrets
 
 import allure
 import pytest
+from playwright.sync_api import expect
 
 from qa.medusa_admin import MedusaAdminClient
 from qa.medusa_store import MedusaStoreClient
@@ -270,9 +271,7 @@ def test_catalog_count_matches_cards(browser, base_url, steps):
 def test_burger_menu_opens_sidebar(browser, base_url, steps):
     """Бургер в шапке открывает ``dialog#store-sidebar`` и закрывается кнопкой Zatvori.
 
-    КАНДИДАТ В БАГИ (зафиксировано фактом, не падением): у кнопки бургера нет
-    ``aria-expanded`` — экранные читатели не узнают, открыто ли меню. Заодно у
-    ``<dialog>`` нет ``aria-modal``.
+    Проверяем доступное состояние до открытия, внутри диалога и после закрытия.
     """
     context = _mobile_context(browser, base_url)
     page = context.new_page()
@@ -287,8 +286,7 @@ def test_burger_menu_opens_sidebar(browser, base_url, steps):
         )
         assert burger.get_attribute("aria-haspopup") == "dialog"
         assert burger.get_attribute("aria-controls") == "store-sidebar"
-        # факт стенда: aria-expanded отсутствует (см. кандидата в баги в докстринге)
-        assert burger.get_attribute("aria-expanded") is None
+        expect(burger).to_have_attribute("aria-expanded", "false")
 
         burger.click()
         drawer = page.locator(SIDEBAR_DRAWER)
@@ -296,6 +294,8 @@ def test_burger_menu_opens_sidebar(browser, base_url, steps):
         assert page.evaluate(
             "() => document.querySelector('dialog#store-sidebar').hasAttribute('open')"
         ), "после клика по бургеру у dialog#store-sidebar нет атрибута open"
+        expect(burger).to_have_attribute("aria-expanded", "true")
+        expect(drawer).to_have_attribute("aria-modal", "true")
         links = page.locator(SIDEBAR_LINKS)
         assert links.count() == 3, f"в drawer {links.count()} ссылок, ждём 3 (Svi proizvodi + 2 категории)"
         assert links.first.inner_text().strip() == "Svi proizvodi"
@@ -303,6 +303,7 @@ def test_burger_menu_opens_sidebar(browser, base_url, steps):
 
         page.locator(SIDEBAR_CLOSE).first.click()
         drawer.wait_for(state="hidden", timeout=10_000)
+        expect(burger).to_have_attribute("aria-expanded", "false")
     finally:
         context.close()
     assert not errors, f"pageerror при работе с drawer: {errors[:3]}"
@@ -349,7 +350,7 @@ def test_search_reachable_and_submits_query(browser, base_url, steps):
 def test_filter_drawer_fits_viewport(browser, base_url, steps):
     """«Filteri» на мобильном — нативный dialog шириной ровно 390, без скролла по X.
 
-    КАНДИДАТ В БАГИ: у тумблера ``button.catalog-filter-toggle`` нет ``aria-expanded``.
+    Тумблер фильтров отражает открытие и закрытие диалога.
     """
     context = _mobile_context(browser, base_url)
     page = context.new_page()
@@ -358,10 +359,12 @@ def test_filter_drawer_fits_viewport(browser, base_url, steps):
         page.locator(PRODUCT_CARD).first.wait_for(state="visible", timeout=30_000)
         toggle = page.locator(FILTER_TOGGLE).first
         toggle.wait_for(state="visible", timeout=10_000)
-        assert toggle.get_attribute("aria-expanded") is None  # факт стенда (кандидат в баги)
+        expect(toggle).to_have_attribute("aria-expanded", "false")
         toggle.click()
         drawer = page.locator(FILTER_DRAWER)
         drawer.wait_for(state="visible", timeout=10_000)
+        expect(toggle).to_have_attribute("aria-expanded", "true")
+        expect(drawer).to_have_attribute("aria-modal", "true")
         box = drawer.bounding_box()
         assert box, "dialog.filter-drawer без геометрии"
         assert box["width"] <= MOBILE_VIEWPORT["width"] + OVERFLOW_TOLERANCE_PX, (
@@ -373,6 +376,9 @@ def test_filter_drawer_fits_viewport(browser, base_url, steps):
         assert scroll_w <= client_w + OVERFLOW_TOLERANCE_PX, (
             f"открытая панель фильтров: scrollWidth={scroll_w} > clientWidth={client_w}"
         )
+        page.keyboard.press("Escape")
+        expect(drawer).to_be_hidden()
+        expect(toggle).to_have_attribute("aria-expanded", "false")
     finally:
         context.close()
 
@@ -381,8 +387,7 @@ def test_filter_drawer_fits_viewport(browser, base_url, steps):
 def test_pdp_gallery_price_and_cta(browser, base_url, api_client: MedusaStoreClient, steps):
     """PDP при 390: hero-изображение, превью галереи, цена и CTA рендерятся, скролла нет.
 
-    КАНДИДАТ В БАГИ: ``button.product-thumbnail`` на мобильном 24x32 — тач-цель
-    меньше 44px; ниже это зафиксировано измерением (тест не падает, факт в assert).
+    Зона нажатия каждой кнопки галереи должна быть минимум 44×44 px.
     """
     products = api_client.products(limit=50)  # список продуктов витринного API
     handle = next((p.get("handle") for p in products if p.get("handle")), None)
@@ -404,11 +409,9 @@ def test_pdp_gallery_price_and_cta(browser, base_url, api_client: MedusaStoreCli
 
         thumbs = page.locator(PDP_THUMBNAILS)
         assert thumbs.count() >= 1, "у галереи нет превью button.product-thumbnail"
-        thumb_box = thumbs.first.bounding_box()
-        # факт стенда: превью 24x32 (<44px — кандидат в баги), но оно видно и кликабельно
-        assert thumb_box and thumb_box["width"] > 0 and thumbs.first.is_visible(), (
-            f"первое превью невидимо: {thumb_box}"
-        )
+        for thumb in thumbs.all():
+            box = thumb.bounding_box()
+            assert box and box["width"] >= 44 and box["height"] >= 44, f"Тач-цель превью: {box}"
 
         cta = page.locator(PDP_CTA).first
         cta.wait_for(state="visible", timeout=30_000)
