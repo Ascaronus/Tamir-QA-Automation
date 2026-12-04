@@ -154,33 +154,6 @@ def _order_row(page, rows, display_id: str, email: str) -> int:
     return mine[0]
 
 
-def _cancel_menu_trigger(page):
-    """Триггер меню карточки заказа, в котором есть пункт ``Cancel``.
-
-    Замерено зондом (28.11.2026): кнопки шапки карточки — иконки без текста,
-    ``aria-label`` и ``data-testid`` (только ``aria-haspopup=menu``), поэтому
-    их перебирают и смотрят содержимое меню. У триггера заказа (x≈920, y≈91)
-    единственный пункт — ``Cancel``; у соседнего (y≈174) — ``Edit order``,
-    ``Create Return``, ``Create Exchange``, ``Create Claim``; у кнопки стора в
-    боковой панели (x≈1376) — ``Transfer ownership`` и адресные пункты.
-    """
-    for trigger in page.locator("button[aria-haspopup='menu']").all():
-        box = trigger.bounding_box() or {}
-        if not box or box.get("y", 9999) > 200 or box.get("x", 0) < 300:
-            continue
-        try:
-            trigger.click(timeout=8_000)
-        except PlaywrightTimeoutError:
-            continue
-        page.wait_for_timeout(600)
-        items = [t.strip() for t in page.locator("[role='menuitem']").all_inner_texts()]
-        if "Cancel" in items:
-            return trigger
-        page.keyboard.press("Escape")
-        page.wait_for_timeout(300)
-    return None
-
-
 @pytest.fixture(scope="session")
 def admin_credentials() -> tuple[str, str]:
     """Логин/пароль админки стенда только из ``.env`` (значения не печатаем)."""
@@ -265,10 +238,6 @@ def test_wrong_password_is_rejected(anon_admin_page, config: QaConfig,
 
     Замерено (27.11.2026): ``Invalid email or password`` появляется в тексте
     страницы, форма сохраняется, JWT в ``localStorage`` не появляется.
-    КАНДИДАТ В БАГИ: текст не обёрнут в ``[role=alert]``/``[role=status]`` и
-    при этом всплывает как необработанное JS-исключение — единственный
-    ``pageerror`` на странице ровно с этим сообщением. Закрепляем текст и
-    сам факт pageerror, чтобы починка a11y не сломала тест.
     """
     page = anon_admin_page
     errors = _watch(page)
@@ -280,10 +249,7 @@ def test_wrong_password_is_rejected(anon_admin_page, config: QaConfig,
     steps("Отправляем неверный пароль", "остаемся на /app/login с текстом ошибки")
     email, _ = admin_credentials
     _login_form(page, email, "definitely-wrong-password")
-    page.wait_for_function(
-        "() => document.body.innerText.includes('Invalid email or password')",
-        timeout=20_000,
-    )
+    page.get_by_role("alert").filter(has_text="Invalid email or password").wait_for(timeout=20_000)
     assert "/app/login" in page.url
     assert page.locator('input[name="email"]').count() == 1
 
@@ -293,7 +259,7 @@ def test_wrong_password_is_rejected(anon_admin_page, config: QaConfig,
         " k.toLowerCase().includes('token') || v.includes('eyJ'))"
     )
     assert tokens == []
-    assert all("Invalid email or password" in e for e in errors), errors
+    assert not errors, errors
 
 
 @allure.severity(allure.severity_level.CRITICAL)
@@ -515,9 +481,10 @@ def test_e2e_36_cancel_order_through_admin_ui(admin_context, config: QaConfig,
         assert "Canceled" not in body, "активный заказ уже рисует Canceled"
 
         steps("Меню карточки: пункт Cancel", "Radix-меню с единственным пунктом")
-        assert _cancel_menu_trigger(page) is not None, (
-            "в шапке карточки нет меню с пунктом Cancel — путь отмены в UI пропал"
-        )
+        trigger = page.get_by_test_id("order-general-actions")
+        assert trigger.get_attribute("aria-label")
+        assert page.get_by_test_id("order-summary-actions").get_attribute("aria-label")
+        trigger.click()
         item = page.get_by_role("menuitem", name="Cancel", exact=True).first
         item.wait_for(timeout=10_000)
         item.click()

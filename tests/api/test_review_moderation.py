@@ -16,9 +16,7 @@
 ``POST /store/reviews`` с обходом Turnstile (см. ``qa.reviews``), и только потом
 модерация. За собой тестирующий гасит свой отзыв мягким удалением ``{"status":
 "deleted", "version": N}`` и проверяет, что он исчез: на стенде не остаётся ни
-мусора, ни изменённых чужих строк. Если модерация отзывов лежит (``503
-REVIEWS_UNAVAILABLE``, см. TB-26), погасить отзыв нечем — сценарий пропускается,
-а не оставляет на витрине неубранную запись.
+мусора, ни изменённых чужих строк. При отказе модерации тест завершается до создания отзыва.
 """
 
 from __future__ import annotations
@@ -63,10 +61,7 @@ def test_hide_review_then_restore(api_client, admin_client, mailbox, run_tag, st
 
     with steps("проверить, что модерация отзывов жива", "GET /admin/reviews = 200"):
         moderation_ok, moderation_note = moderation_state(admin_client)
-        if not moderation_ok:
-            # Без админки отзывов нечем ни скрыть отзыв, ни погасить его после
-            # сценария, поэтому тест не создаёт на витрине неубираемую запись.
-            pytest.skip(f"отзыв не создаём: модерация недоступна ({moderation_note})")
+        assert moderation_ok, moderation_note
 
     token = register_and_login(store, mailbox, new_email("qa-mod", run_tag), steps)
 

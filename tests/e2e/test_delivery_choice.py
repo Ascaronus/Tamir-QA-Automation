@@ -13,8 +13,7 @@
   ``Lično preuzimanje — 0,00 RSD`` (``so_01M2T3C1BRF93DMP9M2JW3FC1S``, выбран по
   умолчанию) и ``Dostava — 0,00 RSD`` (``so_01M2T3HWWFBA5AQ38R6XK7JJH3``);
 * ``GET /store/shipping-options?cart_id=`` отдаёт те же два id, но имена из Medusa
-  другие: ``Store Pickup`` и ``" Shipping"``. КАНДИДАТ В БАГИ: у второго способа в
-  конфигурации стенда имя с ведущим пробелом;
+  отличаются от локализованных подписей витрины.
 * КАНДИДАТ В БАГИ: подписи витрины не совпадают с именами API, то есть сверять
   выбор человека с ``shipping_methods`` можно только по ``id``;
 * КАНДИДАТ В БАГИ: ``input[name=shipping]`` не переключается ни сырым кликом, ни
@@ -271,9 +270,7 @@ def test_e2e_37_delivery_options_in_ui_match_shipping_options_api(
     Отмеченный по умолчанию способ уже записан в корзину:
     ``shipping_methods[0].shipping_option_id == so_01M2T3C1BRF93DMP9M2JW3FC1S``.
 
-    КАНДИДАТ В БАГИ (факт, не падение): имена из API — ``Store Pickup`` и
-    ``" Shipping"`` (со вторым, ведущим пробелом), а витрина рисует свои подписи
-    «Lično preuzimanje»/«Dostava», поэтому подпись и имя API не сверяются.
+    Имена API заполнены, по краям нет пробелов. Способы сопоставляются по id.
     """
     candidates = _candidate_handles(api_client)
     if not candidates:
@@ -312,6 +309,9 @@ def test_e2e_37_delivery_options_in_ui_match_shipping_options_api(
             assert {o["value"] for o in options} == {str(o.get("id")) for o in api_options}, (
                 "id доставки в UI и в GET /store/shipping-options разошлись"
             )
+            for option in api_options:
+                name = option["name"]
+                assert name and name == name.strip(), option
             by_id = {str(o.get("id")): o for o in api_options}
             for option in options:
                 amount = (by_id[option["value"]] or {}).get("amount")

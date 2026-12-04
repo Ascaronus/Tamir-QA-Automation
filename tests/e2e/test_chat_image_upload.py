@@ -112,8 +112,7 @@ def chat_ui_threads(page, api_client):
 
     Гостевой токен витрина хранит в httpOnly cookie ``tb_chat_guest`` — из JS его
     не достать, поэтому читаем cookie через Playwright и удаляем поток напрямую
-    через ``POST /store/chat/delete``. Повторный delete на стенде отвечает 404
-    ``CHAT_NOT_FOUND`` — это уже чистая переписка, считаем успехом.
+    через ``POST /store/chat/delete`` с идентификатором своего диалога.
     """
 
     yield
@@ -123,17 +122,14 @@ def chat_ui_threads(page, api_client):
         token = next((c["value"] for c in cookies if c["value"]), None)
         if not token:
             return
-        resp = api_client.client.post(
-            "/store/chat/delete",
-            json={},
-            headers={"x-tamir-chat-guest": token},
-        )
-        if resp.status_code == 404:
-            return  # поток уже удалён — идеально
-        assert resp.status_code == 200, (
-            f"DELETE чата не прошёл: {resp.status_code} {resp.text[:160]}. "
-            "Токен гостя берём из cookie tb_chat_guest; если 401 — истёк/подменён."
-        )
+        headers = {"x-tamir-chat-guest": token}
+        listing = api_client.client.get("/store/chat/conversations", headers=headers)
+        assert listing.status_code == 200, listing.status_code
+        for conversation in listing.json()["conversations"]:
+            response = api_client.client.post(
+                "/store/chat/delete", json={"id": conversation["id"]}, headers=headers
+            )
+            assert response.status_code == 200, response.status_code
 
 
 class TestChatImageUploadUi:
