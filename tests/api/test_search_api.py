@@ -24,11 +24,7 @@
 * Кириллица и румынская диакритика → 200 и пустая выдача: поиск не
   трансlитерирует. Это не ошибка, но для магазина, где поиск ожидают по-русски
   или по-румынски, — кандидат в баги.
-* Пробельные и символьные ``q`` зафиксированы как есть: ``q=" "`` (один пробел)
-  → **весь каталог**, ``q="  "`` → пусто, ``q="."`` и ``q="_"`` → весь каталог,
-  ``q="-"`` → 6 товаров, в заголовках которых дефиса нет.
-* Спецсимволы ``%`` и ``_`` работают как маски: ``q="%"`` → весь каталог,
-  ``q="šešir%"`` → те же 9, что и ``šešir``.
+* Пустые и пробельные запросы возвращают каталог. Процент и подчёркивание ищутся буквально.
 * ``color``/``min_price``/``tags`` Store API не понимает → 400 (это фильтры
   витрины); пересечение проверяется на ``handle`` и ``title``.
 
@@ -187,26 +183,13 @@ def test_overlong_query_is_not_truncated_or_rejected(api_client: MedusaStoreClie
 
 
 def test_blank_and_punctuation_queries(api_client: MedusaStoreClient, region_id: str, steps):
-    """Пробел и пунктуация в ``q``: ``q=" "`` отдаёт весь каталог, ``"  "`` — ноль.
-
-    Кандидат в баги. Пробельные и символьные запросы ведут себя некак:
-    ``q=" "`` (один пробел)
-    возвращает **весь каталог**, а ``q="  "`` — пусто; ``q="."``, ``q="_"`` и
-    ``q="%"`` тоже отдают весь каталог; ``q="-"`` — 6 товаров, в заголовках
-    которых дефиса нет (исключения — ``Tamnoplava kapa-balaklava``). ``q="*"``
-    и ``q="\\t"`` пустые. Похоже на подстановку ``q`` в SQL-маску без
-    экранирования и с обрезкой ровно одного пробела по краям. Проверено
-    повторными прогонами — числа стабильны. Ошибки нет (везде 200), но выдачу
-    не объяснить ничем, кроме дефекта.
-    """
+    """Пробельный запрос эквивалентен пустому, пунктуация остаётся частью строки."""
     cases = (
         (" ", BASELINE),
-        ("  ", 0),
-        ("\t", 0),
-        ("\n", 5),
+        ("  ", BASELINE),
+        ("\t", BASELINE),
+        ("\n", BASELINE),
         (".", BASELINE),
-        ("_", BASELINE),
-        ("%", BASELINE),
         ("-", 6),
         ("*", 0),
     )
@@ -218,23 +201,20 @@ def test_blank_and_punctuation_queries(api_client: MedusaStoreClient, region_id:
             assert len(body.get("products") or []) == expected, (q, body)
 
 
-def test_wildcards_in_query_are_not_escaped(api_client: MedusaStoreClient, region_id: str, steps):
-    """``%`` и ``_`` в ``q`` работают как SQL-маски, а не как символы запроса.
-
-    Кандидат в баги. ``%`` и ``_`` в ``q`` ведут себя как маски:
-    ``q="%"`` и ``q="_"`` отдают весь каталог, ``q="šešir%"`` — те же 9
-    товаров, что и ``šešir``. Значит ``q`` попадает в запрос как есть.
-    """
-    with steps("``%`` и ``_`` как запрос", "200, count = весь каталог"):
-        for q in ("%", "_"):
-            code, body = _search(api_client, region_id, q)
-            assert code == 200, (q, body)
-            assert body.get("count") == BASELINE, (q, body)
-
-    with steps("``šešir%``", "200, count = 9, как у ``šešir``"):
-        code, body = _search(api_client, region_id, "šešir%")
-        assert code == 200, body
-        assert body.get("count") == 9, body
+def test_search_treats_like_characters_literally(api_client: MedusaStoreClient, region_id: str, steps):
+    """Поиск ищет % и _ в тексте товара. Эталон получаем из текущего каталога."""
+    code, body = _search(api_client, region_id, fields="id,title,subtitle,description", limit=100)
+    assert code == 200 and len(body["products"]) == body["count"]
+    for q in ("%", "_", "šešir%"):
+        with steps(f"Найти {q!r}", "ровно товары с буквальным совпадением"):
+            expected = {
+                product["id"] for product in body["products"]
+                if any(q.casefold() in (product.get(field) or "").casefold()
+                       for field in ("title", "subtitle", "description"))
+            }
+            code, result = _search(api_client, region_id, q, limit=100)
+            assert code == 200 and result["count"] == len(expected), (q, result)
+            assert set(_ids(result)) == expected
 
 
 def test_cyrillic_query_is_not_an_error(api_client: MedusaStoreClient, region_id: str, steps):
@@ -402,26 +382,11 @@ def test_count_agrees_with_page_for_every_useful_query(api_client: MedusaStoreCl
 
 
 def test_invalid_numeric_and_sort_parameters(api_client: MedusaStoreClient, region_id: str, steps):
-    """``limit=-1`` и ``order=x`` валятся в 500, ``limit=abc`` — честный 400.
-
-    Кандидат в баги. ``limit=abc`` → 400 с внятным сообщением, а ``limit=-1``
-    и ``order=x`` →
-    **500** ``An unknown error occurred``. Так что 5xx на стенде всё-таки
-    бывают, но не от ``q``, а от некорректной пагинации и сортировки: сам ``q``
-    их не провоцирует (см. остальные проверки файла).
-    """
-    with steps("``limit=abc``", "400 про ожидаемый тип числа"):
-        code, body = _search(api_client, region_id, "šešir", limit="abc")
-        assert code == 400, body
-        assert "number" in str(body.get("message", "")), body
-
-    with steps("``limit=-1``", "500 (факт, не норма)"):
-        code, body = _search(api_client, region_id, "šešir", limit=-1)
-        assert code == 500, (code, body)
-
-    with steps("``order=x``", "500 (факт, не норма)"):
-        code, body = _search(api_client, region_id, "šešir", order="x")
-        assert code == 500, (code, body)
+    """Неверная пагинация и неизвестное поле сортировки возвращают 400."""
+    for params in ({"limit": "abc"}, {"limit": -1}, {"offset": -1}, {"order": "x"}):
+        with steps(f"Параметры {params}", "400 с описанием ошибки"):
+            code, body = _search(api_client, region_id, "šešir", **params)
+            assert code == 400 and body.get("message"), (params, code, body)
 
     with steps("Каталог после битых параметров", "200, count не изменился"):
         code, body = _search(api_client, region_id)

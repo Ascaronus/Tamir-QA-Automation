@@ -127,15 +127,14 @@ class GuestThread:
 def _delete_thread(http: Any, token: str, conversation_id: str) -> None:
     """Убирает поток стенда и не роняет тест из-за уборки.
 
-    Повторное удаление отдает ``404 CHAT_NOT_FOUND`` (сервер не идемпотентен),
-    для финализатора это «уже удалено».
+    Повторное удаление тем же владельцем тоже должно завершиться успешно.
     """
     try:
         response = _chat_post(http, "delete", {"id": conversation_id}, token)
     except requests.RequestException as exc:  # сеть упала — фиксируем, но не падаем
         allure.attach(f"поток {conversation_id}: уборка не выполнена: {exc}", "chat cleanup", allure.attachment_type.TEXT)
         return
-    ok = response.status_code == 200 or (response.status_code == 404 and _code_of(response) == "CHAT_NOT_FOUND")
+    ok = response.status_code == 200
     allure.attach(
         f"поток {conversation_id}: delete -> {response.status_code} {_code_of(response)} "
         f"{'(убран)' if ok else '(ВНИМАНИЕ: поток мог остаться на стенде)'}",
