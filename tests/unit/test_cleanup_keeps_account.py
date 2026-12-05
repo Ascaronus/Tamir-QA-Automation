@@ -80,7 +80,7 @@ def test_staff_access_teardown_after_interrupted_grant(changed_link, mode):
 
     customer = StaffAccessCustomer.new()
     customer.grant_submitted = mode == "admin"
-    customer.shortcut_user_id = "user_qa" if mode == "shortcut" else ""
+    customer.shortcut_user_ids = ("other_fixture_user", "user_qa") if mode == "shortcut" else ()
     customer.link_id = "original"
     link = {"id": "later" if changed_link else "original", "mode": mode, "email": customer.email, "user_id": "user_qa"}
     admin = Mock()
@@ -99,3 +99,31 @@ def test_staff_access_teardown_after_interrupted_grant(changed_link, mode):
         admin.post.assert_called_once_with("/admin/customers/cus_test/staff-link",
                                            {"action": "unlink", "link_id": "original"})
         admin.delete_customer.assert_called_once_with("cus_test")
+
+
+
+def test_employee_cleanup_after_lost_accept_response():
+    """Потеря ответа при принятии приглашения не оставляет активного сотрудника."""
+    from unittest.mock import Mock, call
+    from qa.staff_access import temporary_employee
+
+    email = "qa-e2e-employee-" + "f" * 32 + "@example.com"
+    admin = Mock()
+    empty_users = {"count": 0, "users": []}
+    empty_invites = {"count": 0, "invites": []}
+    admin.get.side_effect = [
+        empty_users, empty_invites,
+        {"count": 1, "users": [{"id": "user_test", "email": email}]}, empty_users,
+        {"count": 1, "invites": [{"id": "invite_test", "email": email}]}, empty_invites,
+    ]
+    admin.post.return_value = {"invite": {"email": email, "token": "fixture-invite"}}
+    registration = Mock(status_code=200)
+    registration.json.return_value = {"token": "fixture-identity"}
+    admin.client.post.side_effect = [registration, TimeoutError("accept response lost")]
+    admin.delete.side_effect = [
+        {"id": "user_test", "object": "user", "deleted": True},
+        {"id": "invite_test", "object": "invite", "deleted": True},
+    ]
+    with pytest.raises(TimeoutError, match="accept response lost"), temporary_employee(admin, email):
+        pytest.fail("An incomplete fixture must not enter the test")
+    assert admin.delete.call_args_list == [call("/admin/users/user_test"), call("/admin/invites/invite_test")]
