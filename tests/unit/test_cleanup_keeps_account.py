@@ -72,15 +72,17 @@ def test_clean_skips_protected_and_orders_only(monkeypatch) -> None:
 
 
 @pytest.mark.parametrize("changed_link", [False, True])
-def test_staff_access_teardown_after_interrupted_grant(changed_link):
+@pytest.mark.parametrize("mode", ["admin", "shortcut"])
+def test_staff_access_teardown_after_interrupted_grant(changed_link, mode):
     """Сбой после назначения отзывает временные права, а изменённую связь сохраняет."""
     from unittest.mock import Mock
     from qa.staff_access import StaffAccessCustomer
 
     customer = StaffAccessCustomer.new()
-    customer.grant_submitted = True
+    customer.grant_submitted = mode == "admin"
+    customer.shortcut_user_id = "user_qa" if mode == "shortcut" else ""
     customer.link_id = "original"
-    link = {"id": "later" if changed_link else "original", "mode": "admin", "email": customer.email}
+    link = {"id": "later" if changed_link else "original", "mode": mode, "email": customer.email, "user_id": "user_qa"}
     admin = Mock()
     admin.get.side_effect = [
         {"customers": [{"id": "cus_test", "email": customer.email}]},

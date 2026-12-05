@@ -9,7 +9,8 @@ probe_admin_orders/cancel/menu/confirm (28.11.2026, для E2E-36). Админк
 тестами. Модерация отзывов (``/app/reviews``, заморожена TB-28), возвраты и
 выбор способа оплаты здесь не трогаются. Первые пять тестов — только навигация
 и чтение. E2E-36 отменяет свой заказ через UI. E2E-38 выдаёт права своему
-временному покупателю, проверяет вход и журнал, затем отзывает права.
+временному покупателю, проверяет вход и журнал, затем отзывает права. E2E-39 проверяет плашку привязки
+к существующему QA-администратору и снимает связь после проверки.
 
 Зафиксированные зондом факты:
 
@@ -545,6 +546,36 @@ def temporary_staff_customer(admin_client):
         customer.cleanup(admin_client)
 
 
+def _badge_response(response, kind, record_id):
+    url = urlsplit(response.url)
+    query = parse_qs(url.query)
+    return (url.path == "/admin/assigned-admin-badges" and query.get("kind") == [kind]
+            and record_id in query.get("ids", [""])[0].split(","))
+
+
+def _check_list_badge(admin_context, config, kind, record_id, email, mode):
+    view = admin_context.new_page()
+    try:
+        route = "/app/customers" if kind == "customers" else "/app/settings/users"
+        with view.expect_response(lambda r: _badge_response(r, kind, record_id)) as result:
+            view.goto(_admin_url(config, route) + "?" + urlencode({"q": email}))
+        assert result.value.ok
+        statuses = result.value.json()
+        row = view.get_by_role("row").filter(has_text=email)
+        expect(row).to_be_visible()
+        cell = row.get_by_role("cell").filter(has_text=email)
+        for field, test_id, label in [("ids", "assigned-admin-badge", "admin"),
+                                      ("linked_ids", "staff-link-badge", "Привязка")]:
+            assert (record_id in statuses[field]) == (label == mode)
+            badge = cell.get_by_test_id(test_id)
+            if label == mode:
+                expect(badge).to_have_text(label)
+            else:
+                expect(badge).to_have_count(0)
+    finally:
+        view.close()
+
+
 @allure.severity(allure.severity_level.CRITICAL)
 def test_e2e_38_customer_admin_access(page, admin_context, config, api_client, admin_client,
                                       mailbox, temporary_staff_customer, steps):
@@ -564,29 +595,6 @@ def test_e2e_38_customer_admin_access(page, admin_context, config, api_client, a
     admin_home = _admin_url(config, "/app/")
     me = _admin_url(config, "/admin/users/me")
 
-    def badge_response(response, kind, record_id):
-        url = urlsplit(response.url)
-        query = parse_qs(url.query)
-        return (url.path == "/admin/assigned-admin-badges" and query.get("kind") == [kind]
-                and record_id in query.get("ids", [""])[0].split(","))
-
-    def check_list_badge(kind, record_id, active):
-        view = admin_context.new_page()
-        try:
-            route = "/app/customers" if kind == "customers" else "/app/settings/users"
-            with view.expect_response(lambda r: badge_response(r, kind, record_id)) as result:
-                view.goto(_admin_url(config, route) + "?" + urlencode({"q": customer.email}))
-            assert result.value.ok and (record_id in result.value.json()["ids"]) == active
-            row = view.get_by_role("row").filter(has_text=customer.email)
-            expect(row).to_be_visible()
-            badge = row.get_by_role("cell").filter(has_text=customer.email).get_by_test_id("assigned-admin-badge")
-            if active:
-                expect(badge).to_have_text("admin")
-            else:
-                expect(badge).to_have_count(0)
-        finally:
-            view.close()
-
     card_badge = card.get_by_role("heading").filter(has_text=customer.email).get_by_test_id("assigned-admin-badge")
 
     def check_visibility(expected):
@@ -605,7 +613,7 @@ def test_e2e_38_customer_admin_access(page, admin_context, config, api_client, a
             assert page.context.request.get(me).status == 401
 
         with steps("назначить покупателя администратором в карточке", "подтверждение выдаёт отдельный ID сотрудника"):
-            with card.expect_response(lambda r: badge_response(r, "customers", customer_id)) as before:
+            with card.expect_response(lambda r: _badge_response(r, "customers", customer_id)) as before:
                 card.goto(_admin_url(config, f"/app/customers/{customer_id}"))
             assert before.value.ok and customer_id not in before.value.json()["ids"]
             expect(card_badge).to_have_count(0)
@@ -618,8 +626,8 @@ def test_e2e_38_customer_admin_access(page, admin_context, config, api_client, a
             assert link["mode"] == "admin" and link["email"] == customer.email
             customer.link_id = link["id"]
             expect(card_badge).to_have_text("admin")
-            check_list_badge("customers", customer_id, True)
-            check_list_badge("users", link["user_id"], True)
+            _check_list_badge(admin_context, config, "customers", customer_id, customer.email, "admin")
+            _check_list_badge(admin_context, config, "users", link["user_id"], customer.email, "admin")
             expect(card.get_by_text("Действий в Medusa Admin пока не зарегистрировано.", exact=True)).to_be_visible()
 
         with steps("перейти по ссылке и войти с паролем покупателя", "Medusa открывает заказы от имени нового администратора"):
@@ -660,18 +668,76 @@ def test_e2e_38_customer_admin_access(page, admin_context, config, api_client, a
 
         with steps("отозвать доступ через карточку", "открытая сессия теряет права, ссылка исчезает"):
             card.get_by_role("button", name="Отозвать доступ", exact=True).click()
-            with card.expect_response(lambda r: badge_response(r, "customers", customer_id)) as after:
+            with card.expect_response(lambda r: _badge_response(r, "customers", customer_id)) as after:
                 with card.expect_response(lambda r: r.url.endswith(path) and r.request.method == "POST") as revoke:
                     card.get_by_role("button", name="Подтвердить отзыв", exact=True).click()
             assert revoke.value.status == 200 and revoke.value.json() == {"link": None}
             assert after.value.ok and customer_id not in after.value.json()["ids"]
             expect(card_badge).to_have_count(0)
-            check_list_badge("customers", customer_id, False)
+            _check_list_badge(admin_context, config, "customers", customer_id, customer.email, None)
             assert panel.request.get(_admin_url(config, "/admin/orders")).status == 401
             panel.reload()
             panel.wait_for_url(re.compile(re.escape(_admin_url(config, LOGIN_PATH)) + r"(?:[/?#].*)?$"))
             check_visibility(False)
             card.reload()
             expect(card.get_by_role("heading", name="Журнал действий")).to_be_visible()
+    finally:
+        card.close()
+
+
+def test_e2e_39_staff_link_badge(admin_context, config, api_client, admin_client, mailbox,
+                                 temporary_staff_customer, steps):
+    """E2E-39: связать временного покупателя с QA-администратором и отвязать через карточку."""
+    me = admin_client.get("/admin/users/me")
+    assert me is not None, admin_client.last_error
+    staff = me["user"]
+    endpoint = "/admin/assigned-admin-badges?" + urlencode({"kind": "users", "ids": staff["id"]})
+    statuses = admin_client.get(endpoint)
+    assert statuses is not None, admin_client.last_error
+    if staff["id"] in statuses["linked_ids"]:
+        pytest.skip("QA-администратор уже привязан к покупателю")
+
+    customer = temporary_staff_customer
+    register_and_login(api_client, mailbox, customer.email, steps)
+    customer_id = customer.find(admin_client)
+    assert customer_id
+    path = f"/admin/customers/{customer_id}/staff-link"
+    card = admin_context.new_page()
+    try:
+        with steps("привязать покупателя к QA-администратору", "рядом с почтой появилась плашка Привязка"):
+            card.goto(_admin_url(config, f"/app/customers/{customer_id}"))
+            heading = card.get_by_role("heading").filter(has_text=customer.email)
+            linked = heading.get_by_test_id("staff-link-badge")
+            card.get_by_label("Имя или почта сотрудника").fill(staff["email"])
+            card.get_by_role("button", name="Найти сотрудника", exact=True).click()
+            card.get_by_role("list").get_by_role("button", name=re.compile(re.escape(staff["email"]) + "$")).click()
+            customer.shortcut_user_id = staff["id"]
+            with card.expect_response(lambda r: r.url.endswith(path) and r.request.method == "POST") as added:
+                card.get_by_role("button", name="Подтвердить привязку", exact=True).click()
+            assert added.value.ok
+            link = added.value.json()["link"]
+            assert (link["mode"], link["user_id"]) == ("shortcut", staff["id"])
+            customer.link_id = link["id"]
+            expect(linked).to_have_text("Привязка")
+            expect(heading.get_by_test_id("assigned-admin-badge")).to_have_count(0)
+            _check_list_badge(admin_context, config, "customers", customer_id, customer.email, "Привязка")
+            _check_list_badge(admin_context, config, "users", staff["id"], staff["email"], "Привязка")
+            profile = admin_context.new_page()
+            try:
+                profile.goto(_admin_url(config, f"/app/settings/users/{staff['id']}"))
+                staff_heading = profile.get_by_role("heading").filter(has_text=staff["email"])
+                expect(staff_heading.get_by_test_id("staff-link-badge")).to_have_text("Привязка")
+                expect(staff_heading.get_by_test_id("assigned-admin-badge")).to_have_count(0)
+            finally:
+                profile.close()
+
+        with steps("отвязать покупателя", "плашка исчезла у обоих аккаунтов"):
+            card.get_by_role("button", name="Отвязать", exact=True).click()
+            with card.expect_response(lambda r: _badge_response(r, "customers", customer_id)) as refreshed:
+                card.get_by_role("button", name="Подтвердить отвязку", exact=True).click()
+            assert refreshed.value.ok and customer_id not in refreshed.value.json()["linked_ids"]
+            expect(linked).to_have_count(0)
+            _check_list_badge(admin_context, config, "customers", customer_id, customer.email, None)
+            _check_list_badge(admin_context, config, "users", staff["id"], staff["email"], None)
     finally:
         card.close()
