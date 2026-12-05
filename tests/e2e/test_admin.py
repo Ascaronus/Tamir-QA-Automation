@@ -557,8 +557,16 @@ def _check_list_badge(admin_context, config, kind, record_id, email, mode):
     view = admin_context.new_page()
     try:
         route = "/app/customers" if kind == "customers" else "/app/settings/users"
-        with view.expect_response(lambda r: _badge_response(r, kind, record_id)) as result:
-            view.goto(_admin_url(config, route) + "?" + urlencode({"q": email}))
+        if kind == "customers":
+            view.goto(_admin_url(config, "/app/orders"))
+            document_id = view.evaluate("window.__qaDocument = crypto.randomUUID()")
+            with view.expect_response(lambda r: _badge_response(r, kind, record_id)) as result:
+                view.locator('a[href$="/customers"]').first.click()
+                view.locator('input[name="q"]').fill(email)
+            assert view.evaluate("window.__qaDocument") == document_id
+        else:
+            with view.expect_response(lambda r: _badge_response(r, kind, record_id)) as result:
+                view.goto(_admin_url(config, route) + "?" + urlencode({"q": email}))
         assert result.value.ok
         statuses = result.value.json()
         row = view.get_by_role("row").filter(has_text=email)
@@ -579,7 +587,7 @@ def _check_list_badge(admin_context, config, kind, record_id, email, mode):
 @allure.severity(allure.severity_level.CRITICAL)
 def test_e2e_38_customer_admin_access(page, admin_context, config, api_client, admin_client,
                                       mailbox, temporary_staff_customer, steps):
-    """E2E-38: покупатель входит в админку своим паролем и теряет доступ после отзыва."""
+    """E2E-38: назначенный покупатель переходит из магазина без второго пароля и теряет доступ после отзыва."""
     customer = temporary_staff_customer
     password = f"Qa!{uuid.uuid4().hex}x"
     register_and_login(api_client, mailbox, customer.email, steps, password=password)
@@ -592,7 +600,6 @@ def test_e2e_38_customer_admin_access(page, admin_context, config, api_client, a
         if cookie["name"] == GUARD_COOKIE:
             page.context.add_cookies([cookie])
     shortcut = page.locator("a.staff-admin-link")
-    admin_home = _admin_url(config, "/app/")
     me = _admin_url(config, "/admin/users/me")
 
     card_badge = card.get_by_role("heading").filter(has_text=customer.email).get_by_test_id("assigned-admin-badge")
@@ -602,7 +609,7 @@ def test_e2e_38_customer_admin_access(page, admin_context, config, api_client, a
             page.reload(wait_until="domcontentloaded")
         assert reply.value.ok and reply.value.json() == {"visible": expected}
         if expected:
-            expect(shortcut).to_have_attribute("href", admin_home)
+            expect(shortcut).to_have_attribute("href", re.compile(r"^/(?:en/)?admin-entry$"))
         else:
             expect(shortcut).to_have_count(0)
 
@@ -630,13 +637,11 @@ def test_e2e_38_customer_admin_access(page, admin_context, config, api_client, a
             _check_list_badge(admin_context, config, "users", link["user_id"], customer.email, "admin")
             expect(card.get_by_text("Действий в Medusa Admin пока не зарегистрировано.", exact=True)).to_be_visible()
 
-        with steps("перейти по ссылке и войти с паролем покупателя", "Medusa открывает заказы от имени нового администратора"):
+        with steps("перейти с витрины без повторного ввода пароля", "Medusa открывает заказы от имени нового администратора"):
             check_visibility(True)
             with page.context.expect_page() as opened:
                 shortcut.click()
             panel = opened.value
-            panel.wait_for_url(re.compile(re.escape(_admin_url(config, LOGIN_PATH)) + r"(?:[/?#].*)?$"))
-            _login_form(panel, customer.email, password)
             panel.wait_for_url(re.compile(re.escape(_admin_url(config, "/app/orders")) + r"(?:[/?#].*)?$"))
             response = panel.request.get(me)
             assert response.status == 200
@@ -650,18 +655,26 @@ def test_e2e_38_customer_admin_access(page, admin_context, config, api_client, a
                 heading = profile.get_by_role("heading").filter(has_text=customer.email)
                 expect(heading.get_by_test_id("assigned-admin-badge")).to_have_text("admin")
                 profile.get_by_role("button", name="Входы", exact=True).click()
-                expect(profile.get_by_role("row").filter(has_text="Успешный вход").first).to_be_visible()
+                expect(profile.get_by_role("row").filter(has_text="Вход с витрины").first).to_be_visible()
             finally:
                 profile.close()
 
         with steps("открыть карточку назначенным администратором", "управление правами скрыто и закрыто на сервере"):
-            with panel.expect_response(lambda r: r.url.endswith(path) and r.request.method == "GET") as access:
-                panel.goto(_admin_url(config, f"/app/customers/{customer_id}"))
+            with panel.expect_response(lambda r: r.url.endswith("/admin/staff-activity/visits")
+                                       and r.request.post_data_json == {"page": f"/customers/{customer_id}"}) as visit:
+                with panel.expect_response(lambda r: r.url.endswith(path) and r.request.method == "GET") as access:
+                    panel.goto(_admin_url(config, f"/app/customers/{customer_id}"))
+            assert visit.value.status == 204
             assert access.value.status == 403
             expect(panel.get_by_role("heading", name="Доступ к админке")).to_have_count(0)
-            assert panel.request.get(_admin_url(config, "/admin/invites")).status == 403
             panel.goto(_admin_url(config, "/app/settings/profile"))
             expect(panel.get_by_role("heading", name="Журнал действий")).to_be_visible()
+            history = panel.get_by_role("table").filter(has_text="Открыл страницу")
+            expect(history.get_by_role("row").filter(has_text="Карточка клиента").filter(has_text=customer_id)).to_be_visible()
+            expect(history.get_by_role("row").filter(has_text="/admin/")).to_have_count(0)
+            panel.get_by_role("button", name="Технический журнал", exact=True).click()
+            assert panel.request.get(_admin_url(config, "/admin/invites")).status == 403
+            panel.get_by_role("button", name="Обновить", exact=True).click()
             denied = panel.get_by_role("row").filter(has_text="/admin/invites").filter(has_text="403")
             expect(denied.first).to_be_visible()
             expect(panel.locator('a[href$="/settings/users"]')).to_have_count(0)
@@ -710,7 +723,7 @@ def test_e2e_39_staff_link_badge(admin_context, config, api_client, admin_client
             linked = heading.get_by_test_id("staff-link-badge")
             card.get_by_label("Имя или почта сотрудника").fill(staff["email"])
             card.get_by_role("button", name="Найти сотрудника", exact=True).click()
-            card.get_by_role("list").get_by_role("button", name=re.compile(re.escape(staff["email"]) + "$")).click()
+            card.get_by_role("list", name="Результаты поиска сотрудников").get_by_role("button", name=re.compile(re.escape(staff["email"]) + "$")).click()
             customer.shortcut_user_id = staff["id"]
             with card.expect_response(lambda r: r.url.endswith(path) and r.request.method == "POST") as added:
                 card.get_by_role("button", name="Подтвердить привязку", exact=True).click()
