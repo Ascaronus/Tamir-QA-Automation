@@ -602,6 +602,10 @@ def test_e2e_38_customer_admin_access(page, admin_context, config, api_client, a
             user = response.json()["user"]
             assert (user["id"], user["email"]) == (link["user_id"], customer.email)
 
+        with steps("открыть карточку покупателя новым администратором", "управление доступно сразу"):
+            panel.goto(_admin_url(config, f"/app/customers/{customer_id}"))
+            expect(panel.get_by_role("button", name="Отозвать доступ", exact=True)).to_be_visible()
+
         with steps("отозвать доступ через карточку", "открытая сессия теряет права, ссылка исчезает"):
             card.get_by_role("button", name="Отозвать доступ", exact=True).click()
             with card.expect_response(lambda r: r.url.endswith(path) and r.request.method == "POST") as revoke:
