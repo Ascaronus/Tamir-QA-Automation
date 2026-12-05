@@ -52,6 +52,8 @@ import uuid
 
 import allure
 import pytest
+from urllib.parse import parse_qs, urlencode, urlsplit
+
 from playwright.sync_api import expect
 from playwright.sync_api import TimeoutError as PlaywrightTimeoutError
 
@@ -563,6 +565,31 @@ def test_e2e_38_customer_admin_access(page, admin_context, config, api_client, a
     admin_home = _admin_url(config, "/app/")
     me = _admin_url(config, "/admin/users/me")
 
+    def badge_response(response, kind, record_id):
+        url = urlsplit(response.url)
+        query = parse_qs(url.query)
+        return (url.path == "/admin/assigned-admin-badges" and query.get("kind") == [kind]
+                and record_id in query.get("ids", [""])[0].split(","))
+
+    def check_list_badge(kind, record_id, active):
+        view = admin_context.new_page()
+        try:
+            route = "/app/customers" if kind == "customers" else "/app/settings/users"
+            with view.expect_response(lambda r: badge_response(r, kind, record_id)) as result:
+                view.goto(_admin_url(config, route) + "?" + urlencode({"q": customer.email}))
+            assert result.value.ok and (record_id in result.value.json()["ids"]) == active
+            row = view.get_by_role("row").filter(has_text=customer.email)
+            expect(row).to_be_visible()
+            badge = row.get_by_role("cell").filter(has_text=customer.email).get_by_test_id("assigned-admin-badge")
+            if active:
+                expect(badge).to_have_text("admin")
+            else:
+                expect(badge).to_have_count(0)
+        finally:
+            view.close()
+
+    card_badge = card.get_by_role("heading").filter(has_text=customer.email).get_by_test_id("assigned-admin-badge")
+
     def check_visibility(expected):
         with page.expect_response(lambda r: r.url.endswith("/api/medusa/store/customer-admin-link")) as reply:
             page.reload(wait_until="domcontentloaded")
@@ -579,7 +606,10 @@ def test_e2e_38_customer_admin_access(page, admin_context, config, api_client, a
             assert page.context.request.get(me).status == 401
 
         with steps("назначить покупателя администратором в карточке", "подтверждение выдаёт отдельный ID сотрудника"):
-            card.goto(_admin_url(config, f"/app/customers/{customer_id}"))
+            with card.expect_response(lambda r: badge_response(r, "customers", customer_id)) as before:
+                card.goto(_admin_url(config, f"/app/customers/{customer_id}"))
+            assert before.value.ok and customer_id not in before.value.json()["ids"]
+            expect(card_badge).to_have_count(0)
             card.get_by_role("button", name="Назначить администратором", exact=True).click()
             customer.grant_submitted = True
             with card.expect_response(lambda r: r.url.endswith(path) and r.request.method == "POST") as grant:
@@ -588,6 +618,9 @@ def test_e2e_38_customer_admin_access(page, admin_context, config, api_client, a
             link = grant.value.json()["link"]
             assert link["mode"] == "admin" and link["email"] == customer.email
             customer.link_id = link["id"]
+            expect(card_badge).to_have_text("admin")
+            check_list_badge("customers", customer_id, True)
+            check_list_badge("users", link["user_id"], True)
             expect(card.get_by_text("Действий в Medusa Admin пока не зарегистрировано.", exact=True)).to_be_visible()
 
         with steps("перейти по ссылке и войти с паролем покупателя", "Medusa открывает заказы от имени нового администратора"):
@@ -607,6 +640,8 @@ def test_e2e_38_customer_admin_access(page, admin_context, config, api_client, a
             profile = admin_context.new_page()
             try:
                 profile.goto(_admin_url(config, f"/app/settings/users/{user['id']}"))
+                heading = profile.get_by_role("heading").filter(has_text=customer.email)
+                expect(heading.get_by_test_id("assigned-admin-badge")).to_have_text("admin")
                 profile.get_by_role("button", name="Входы", exact=True).click()
                 expect(profile.get_by_role("row").filter(has_text="Успешный вход").first).to_be_visible()
             finally:
@@ -626,9 +661,13 @@ def test_e2e_38_customer_admin_access(page, admin_context, config, api_client, a
 
         with steps("отозвать доступ через карточку", "открытая сессия теряет права, ссылка исчезает"):
             card.get_by_role("button", name="Отозвать доступ", exact=True).click()
-            with card.expect_response(lambda r: r.url.endswith(path) and r.request.method == "POST") as revoke:
-                card.get_by_role("button", name="Подтвердить отзыв", exact=True).click()
+            with card.expect_response(lambda r: badge_response(r, "customers", customer_id)) as after:
+                with card.expect_response(lambda r: r.url.endswith(path) and r.request.method == "POST") as revoke:
+                    card.get_by_role("button", name="Подтвердить отзыв", exact=True).click()
             assert revoke.value.status == 200 and revoke.value.json() == {"link": None}
+            assert after.value.ok and customer_id not in after.value.json()["ids"]
+            expect(card_badge).to_have_count(0)
+            check_list_badge("customers", customer_id, False)
             assert panel.request.get(_admin_url(config, "/admin/orders")).status == 401
             panel.reload()
             panel.wait_for_url(re.compile(re.escape(_admin_url(config, LOGIN_PATH)) + r"(?:[/?#].*)?$"))
