@@ -588,6 +588,7 @@ def test_e2e_38_customer_admin_access(page, admin_context, config, api_client, a
             link = grant.value.json()["link"]
             assert link["mode"] == "admin" and link["email"] == customer.email
             customer.link_id = link["id"]
+            expect(card.get_by_text("Действий в Medusa Admin пока не зарегистрировано.", exact=True)).to_be_visible()
 
         with steps("перейти по ссылке и войти с паролем покупателя", "Medusa открывает заказы от имени нового администратора"):
             check_visibility(True)
@@ -601,6 +602,15 @@ def test_e2e_38_customer_admin_access(page, admin_context, config, api_client, a
             assert response.status == 200
             user = response.json()["user"]
             assert (user["id"], user["email"]) == (link["user_id"], customer.email)
+
+        with steps("открыть профиль сотрудника из Settings → Users", "виден его успешный вход в админку"):
+            profile = admin_context.new_page()
+            try:
+                profile.goto(_admin_url(config, f"/app/settings/users/{user['id']}"))
+                profile.get_by_role("button", name="Входы", exact=True).click()
+                expect(profile.get_by_role("row").filter(has_text="Успешный вход").first).to_be_visible()
+            finally:
+                profile.close()
 
         with steps("открыть карточку назначенным администратором", "управление правами скрыто и закрыто на сервере"):
             with panel.expect_response(lambda r: r.url.endswith(path) and r.request.method == "GET") as access:
