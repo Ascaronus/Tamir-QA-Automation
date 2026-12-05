@@ -52,9 +52,14 @@ import uuid
 
 import allure
 import pytest
+from playwright.sync_api import expect
 from playwright.sync_api import TimeoutError as PlaywrightTimeoutError
 
 from qa.config import QaConfig
+from qa.http import GUARD_COOKIE
+from qa.reviews import register_and_login
+from qa.staff_access import StaffAccessCustomer
+from qa.ui import Storefront
 from qa.medusa_store import MedusaStoreClient, pick_buyable_variant
 
 pytestmark = [pytest.mark.e2e, pytest.mark.catalog]
@@ -528,3 +533,83 @@ def test_e2e_36_cancel_order_through_admin_ui(admin_context, config: QaConfig,
         assert errors == []
     finally:
         page.close()
+
+
+@pytest.fixture
+def temporary_staff_customer(admin_client):
+    customer = StaffAccessCustomer.new()
+    try:
+        yield customer
+    finally:
+        customer.cleanup(admin_client)
+
+
+@allure.severity(allure.severity_level.CRITICAL)
+def test_e2e_38_customer_admin_access(page, admin_context, config, api_client, admin_client,
+                                      mailbox, temporary_staff_customer, steps):
+    """E2E-38: покупатель входит в админку своим паролем и теряет доступ после отзыва."""
+    customer = temporary_staff_customer
+    password = f"Qa!{uuid.uuid4().hex}x"
+    register_and_login(api_client, mailbox, customer.email, steps, password=password)
+    customer_id = customer.find(admin_client)
+    assert customer_id
+    path = f"/admin/customers/{customer_id}/staff-link"
+    card = admin_context.new_page()
+    # Только cookie входа на стенд. Сессия управляющего остаётся в другом контексте.
+    for cookie in admin_context.cookies(config.api_url):
+        if cookie["name"] == GUARD_COOKIE:
+            page.context.add_cookies([cookie])
+    shortcut = page.locator("a.staff-admin-link")
+    admin_home = _admin_url(config, "/app/")
+    me = _admin_url(config, "/admin/users/me")
+
+    def check_visibility(expected):
+        with page.expect_response(lambda r: r.url.endswith("/api/medusa/store/customer-admin-link")) as reply:
+            page.reload(wait_until="domcontentloaded")
+        assert reply.value.ok and reply.value.json() == {"visible": expected}
+        if expected:
+            expect(shortcut).to_have_attribute("href", admin_home)
+        else:
+            expect(shortcut).to_have_count(0)
+
+    try:
+        with steps("войти в магазин новым покупателем", "ссылка скрыта, админка недоступна"):
+            Storefront(page).login(customer.email, password)
+            check_visibility(False)
+            assert page.context.request.get(me).status == 401
+
+        with steps("назначить покупателя администратором в карточке", "подтверждение выдаёт отдельный ID сотрудника"):
+            card.goto(_admin_url(config, f"/app/customers/{customer_id}"))
+            card.get_by_role("button", name="Назначить администратором", exact=True).click()
+            customer.grant_submitted = True
+            with card.expect_response(lambda r: r.url.endswith(path) and r.request.method == "POST") as grant:
+                card.get_by_role("button", name="Подтвердить назначение", exact=True).click()
+            assert grant.value.status == 200
+            link = grant.value.json()["link"]
+            assert link["mode"] == "admin" and link["email"] == customer.email
+            customer.link_id = link["id"]
+
+        with steps("перейти по ссылке и войти с паролем покупателя", "Medusa открывает заказы от имени нового администратора"):
+            check_visibility(True)
+            with page.context.expect_page() as opened:
+                shortcut.click()
+            panel = opened.value
+            panel.wait_for_url(re.compile(re.escape(_admin_url(config, LOGIN_PATH)) + r"(?:[/?#].*)?$"))
+            _login_form(panel, customer.email, password)
+            panel.wait_for_url(re.compile(re.escape(_admin_url(config, "/app/orders")) + r"(?:[/?#].*)?$"))
+            response = panel.request.get(me)
+            assert response.status == 200
+            user = response.json()["user"]
+            assert (user["id"], user["email"]) == (link["user_id"], customer.email)
+
+        with steps("отозвать доступ через карточку", "открытая сессия теряет права, ссылка исчезает"):
+            card.get_by_role("button", name="Отозвать доступ", exact=True).click()
+            with card.expect_response(lambda r: r.url.endswith(path) and r.request.method == "POST") as revoke:
+                card.get_by_role("button", name="Подтвердить отзыв", exact=True).click()
+            assert revoke.value.status == 200 and revoke.value.json() == {"link": None}
+            assert panel.request.get(_admin_url(config, "/admin/orders")).status == 401
+            panel.reload()
+            panel.wait_for_url(re.compile(re.escape(_admin_url(config, LOGIN_PATH)) + r"(?:[/?#].*)?$"))
+            check_visibility(False)
+    finally:
+        card.close()
