@@ -602,9 +602,17 @@ def test_e2e_38_customer_admin_access(page, admin_context, config, api_client, a
             user = response.json()["user"]
             assert (user["id"], user["email"]) == (link["user_id"], customer.email)
 
-        with steps("открыть карточку покупателя новым администратором", "управление доступно сразу"):
-            panel.goto(_admin_url(config, f"/app/customers/{customer_id}"))
-            expect(panel.get_by_role("button", name="Отозвать доступ", exact=True)).to_be_visible()
+        with steps("открыть карточку назначенным администратором", "управление правами скрыто и закрыто на сервере"):
+            with panel.expect_response(lambda r: r.url.endswith(path) and r.request.method == "GET") as access:
+                panel.goto(_admin_url(config, f"/app/customers/{customer_id}"))
+            assert access.value.status == 403
+            expect(panel.get_by_role("heading", name="Доступ к админке")).to_have_count(0)
+            assert panel.request.get(_admin_url(config, "/admin/invites")).status == 403
+            panel.goto(_admin_url(config, "/app/settings/profile"))
+            expect(panel.get_by_role("heading", name="Журнал действий")).to_be_visible()
+            denied = panel.get_by_role("row").filter(has_text="/admin/invites").filter(has_text="403")
+            expect(denied.first).to_be_visible()
+            expect(panel.locator('a[href$="/settings/users"]')).to_have_count(0)
 
         with steps("отозвать доступ через карточку", "открытая сессия теряет права, ссылка исчезает"):
             card.get_by_role("button", name="Отозвать доступ", exact=True).click()
@@ -615,5 +623,7 @@ def test_e2e_38_customer_admin_access(page, admin_context, config, api_client, a
             panel.reload()
             panel.wait_for_url(re.compile(re.escape(_admin_url(config, LOGIN_PATH)) + r"(?:[/?#].*)?$"))
             check_visibility(False)
+            card.reload()
+            expect(card.get_by_role("heading", name="Журнал действий")).to_be_visible()
     finally:
         card.close()
