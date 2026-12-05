@@ -69,12 +69,12 @@ def new_email(prefix: str, run_tag: str) -> str:
     return f"{prefix}-{run_tag}-{uuid.uuid4().hex[:8]}@example.com"
 
 
-def register_and_login(api_client, mailbox, email: str, steps: Callable) -> str:
+def register_and_login(api_client, mailbox, email: str, steps: Callable, *, password: str | None = None) -> str:
     """Заводит покупателя по OTP-коду из письма и возвращает Bearer-токен входа."""
     http = http_of(api_client)
-    password = f"Qa!{uuid.uuid4().hex}x"
+    password = password or f"Qa!{uuid.uuid4().hex}x"
 
-    with steps("зарегистрировать покупателя для отзыва", "start вернул 200"):
+    with steps("зарегистрировать покупателя", "start вернул 200"):
         response = http.post(
             "/store/registration/start", json=with_captcha_bypass({"email": email})
         )

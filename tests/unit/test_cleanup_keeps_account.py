@@ -69,3 +69,33 @@ def test_clean_skips_protected_and_orders_only(monkeypatch) -> None:
     summary = admin.clean(orders_only=True)
     assert deleted == []
     assert summary["customers_deleted"] == 0
+
+
+@pytest.mark.parametrize("changed_link", [False, True])
+@pytest.mark.parametrize("mode", ["admin", "shortcut"])
+def test_staff_access_teardown_after_interrupted_grant(changed_link, mode):
+    """Сбой после назначения отзывает временные права, а изменённую связь сохраняет."""
+    from unittest.mock import Mock
+    from qa.staff_access import StaffAccessCustomer
+
+    customer = StaffAccessCustomer.new()
+    customer.grant_submitted = mode == "admin"
+    customer.shortcut_user_id = "user_qa" if mode == "shortcut" else ""
+    customer.link_id = "original"
+    link = {"id": "later" if changed_link else "original", "mode": mode, "email": customer.email, "user_id": "user_qa"}
+    admin = Mock()
+    admin.get.side_effect = [
+        {"customers": [{"id": "cus_test", "email": customer.email}]},
+        {"link": link}, {"link": None}, {"customers": []},
+    ]
+    admin.post.return_value = {"link": None}
+    if changed_link:
+        with pytest.raises(AssertionError, match="Назначение изменилось"):
+            customer.cleanup(admin)
+        admin.post.assert_not_called()
+        admin.delete_customer.assert_not_called()
+    else:
+        customer.cleanup(admin)
+        admin.post.assert_called_once_with("/admin/customers/cus_test/staff-link",
+                                           {"action": "unlink", "link_id": "original"})
+        admin.delete_customer.assert_called_once_with("cus_test")

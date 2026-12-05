@@ -389,7 +389,7 @@ gh run view <run_id> --repo Ascaronus/Tamir-QA-Automation --log-failed
 | Имя | Где используется |
 | --- | --- |
 | `MEDUSA_PUBLISHABLE_API_KEY` | `qa-smoke`, `qa-e2e`: позитивные проверки store-API с publishable-ключом |
-| `MEDUSA_ADMIN_EMAIL`, `MEDUSA_ADMIN_PASSWORD` | `qa-e2e`: отмена заказов админкой и уборка данных |
+| `MEDUSA_ADMIN_EMAIL`, `MEDUSA_ADMIN_PASSWORD` | `qa-e2e`: штатный администратор для отмены заказов, выдачи и отзыва прав в E2E-38, привязки в E2E-39 и уборки данных |
 | `MAILPIT_URL`, `MAILPIT_USER`, `MAILPIT_PASSWORD` | `qa-e2e`: чтение тестовой почты (доступно только из локальной сети стенда) |
 | `QA_WEB_EMAIL`, `QA_WEB_PASSWORD` | `qa-e2e`: учётка постоянного тестового покупателя на стенде (регистрация закрыта Turnstile, см. [FINDINGS-frontend-backend.md](FINDINGS-frontend-backend.md)) |
 | `QA_CAPTCHA_BYPASS_TOKEN` | `qa-e2e`: QA-обход Turnstile на стенде — поле в теле запроса `_qa_captcha_bypass` (`qa/http.py`); продукт принимает его только для хостов `test.tamir.rs` / `test-api.tamir.rs` |
