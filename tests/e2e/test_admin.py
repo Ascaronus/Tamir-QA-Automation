@@ -557,8 +557,16 @@ def _check_list_badge(admin_context, config, kind, record_id, email, mode):
     view = admin_context.new_page()
     try:
         route = "/app/customers" if kind == "customers" else "/app/settings/users"
-        with view.expect_response(lambda r: _badge_response(r, kind, record_id)) as result:
-            view.goto(_admin_url(config, route) + "?" + urlencode({"q": email}))
+        if kind == "customers":
+            view.goto(_admin_url(config, "/app/orders"))
+            document_id = view.evaluate("window.__qaDocument = crypto.randomUUID()")
+            with view.expect_response(lambda r: _badge_response(r, kind, record_id)) as result:
+                view.locator('a[href$="/customers"]').first.click()
+                view.locator('input[name="q"]').fill(email)
+            assert view.evaluate("window.__qaDocument") == document_id
+        else:
+            with view.expect_response(lambda r: _badge_response(r, kind, record_id)) as result:
+                view.goto(_admin_url(config, route) + "?" + urlencode({"q": email}))
         assert result.value.ok
         statuses = result.value.json()
         row = view.get_by_role("row").filter(has_text=email)
@@ -652,13 +660,21 @@ def test_e2e_38_customer_admin_access(page, admin_context, config, api_client, a
                 profile.close()
 
         with steps("открыть карточку назначенным администратором", "управление правами скрыто и закрыто на сервере"):
-            with panel.expect_response(lambda r: r.url.endswith(path) and r.request.method == "GET") as access:
-                panel.goto(_admin_url(config, f"/app/customers/{customer_id}"))
+            with panel.expect_response(lambda r: r.url.endswith("/admin/staff-activity/visits")
+                                       and r.request.post_data_json == {"page": f"/customers/{customer_id}"}) as visit:
+                with panel.expect_response(lambda r: r.url.endswith(path) and r.request.method == "GET") as access:
+                    panel.goto(_admin_url(config, f"/app/customers/{customer_id}"))
+            assert visit.value.status == 204
             assert access.value.status == 403
             expect(panel.get_by_role("heading", name="Доступ к админке")).to_have_count(0)
-            assert panel.request.get(_admin_url(config, "/admin/invites")).status == 403
             panel.goto(_admin_url(config, "/app/settings/profile"))
             expect(panel.get_by_role("heading", name="Журнал действий")).to_be_visible()
+            history = panel.get_by_role("table").filter(has_text="Открыл страницу")
+            expect(history.get_by_role("row").filter(has_text="Карточка клиента").filter(has_text=customer_id)).to_be_visible()
+            expect(history.get_by_role("row").filter(has_text="/admin/")).to_have_count(0)
+            panel.get_by_role("button", name="Технический журнал", exact=True).click()
+            assert panel.request.get(_admin_url(config, "/admin/invites")).status == 403
+            panel.get_by_role("button", name="Обновить", exact=True).click()
             denied = panel.get_by_role("row").filter(has_text="/admin/invites").filter(has_text="403")
             expect(denied.first).to_be_visible()
             expect(panel.locator('a[href$="/settings/users"]')).to_have_count(0)
