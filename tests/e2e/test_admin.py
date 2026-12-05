@@ -579,7 +579,7 @@ def _check_list_badge(admin_context, config, kind, record_id, email, mode):
 @allure.severity(allure.severity_level.CRITICAL)
 def test_e2e_38_customer_admin_access(page, admin_context, config, api_client, admin_client,
                                       mailbox, temporary_staff_customer, steps):
-    """E2E-38: покупатель входит в админку своим паролем и теряет доступ после отзыва."""
+    """E2E-38: назначенный покупатель переходит из магазина без второго пароля и теряет доступ после отзыва."""
     customer = temporary_staff_customer
     password = f"Qa!{uuid.uuid4().hex}x"
     register_and_login(api_client, mailbox, customer.email, steps, password=password)
@@ -592,7 +592,6 @@ def test_e2e_38_customer_admin_access(page, admin_context, config, api_client, a
         if cookie["name"] == GUARD_COOKIE:
             page.context.add_cookies([cookie])
     shortcut = page.locator("a.staff-admin-link")
-    admin_home = _admin_url(config, "/app/")
     me = _admin_url(config, "/admin/users/me")
 
     card_badge = card.get_by_role("heading").filter(has_text=customer.email).get_by_test_id("assigned-admin-badge")
@@ -602,7 +601,7 @@ def test_e2e_38_customer_admin_access(page, admin_context, config, api_client, a
             page.reload(wait_until="domcontentloaded")
         assert reply.value.ok and reply.value.json() == {"visible": expected}
         if expected:
-            expect(shortcut).to_have_attribute("href", admin_home)
+            expect(shortcut).to_have_attribute("href", re.compile(r"^/(?:en/)?admin-entry$"))
         else:
             expect(shortcut).to_have_count(0)
 
@@ -630,13 +629,11 @@ def test_e2e_38_customer_admin_access(page, admin_context, config, api_client, a
             _check_list_badge(admin_context, config, "users", link["user_id"], customer.email, "admin")
             expect(card.get_by_text("Действий в Medusa Admin пока не зарегистрировано.", exact=True)).to_be_visible()
 
-        with steps("перейти по ссылке и войти с паролем покупателя", "Medusa открывает заказы от имени нового администратора"):
+        with steps("перейти с витрины без повторного ввода пароля", "Medusa открывает заказы от имени нового администратора"):
             check_visibility(True)
             with page.context.expect_page() as opened:
                 shortcut.click()
             panel = opened.value
-            panel.wait_for_url(re.compile(re.escape(_admin_url(config, LOGIN_PATH)) + r"(?:[/?#].*)?$"))
-            _login_form(panel, customer.email, password)
             panel.wait_for_url(re.compile(re.escape(_admin_url(config, "/app/orders")) + r"(?:[/?#].*)?$"))
             response = panel.request.get(me)
             assert response.status == 200
@@ -650,7 +647,7 @@ def test_e2e_38_customer_admin_access(page, admin_context, config, api_client, a
                 heading = profile.get_by_role("heading").filter(has_text=customer.email)
                 expect(heading.get_by_test_id("assigned-admin-badge")).to_have_text("admin")
                 profile.get_by_role("button", name="Входы", exact=True).click()
-                expect(profile.get_by_role("row").filter(has_text="Успешный вход").first).to_be_visible()
+                expect(profile.get_by_role("row").filter(has_text="Вход с витрины").first).to_be_visible()
             finally:
                 profile.close()
 
@@ -710,7 +707,7 @@ def test_e2e_39_staff_link_badge(admin_context, config, api_client, admin_client
             linked = heading.get_by_test_id("staff-link-badge")
             card.get_by_label("Имя или почта сотрудника").fill(staff["email"])
             card.get_by_role("button", name="Найти сотрудника", exact=True).click()
-            card.get_by_role("list").get_by_role("button", name=re.compile(re.escape(staff["email"]) + "$")).click()
+            card.get_by_role("list", name="Результаты поиска сотрудников").get_by_role("button", name=re.compile(re.escape(staff["email"]) + "$")).click()
             customer.shortcut_user_id = staff["id"]
             with card.expect_response(lambda r: r.url.endswith(path) and r.request.method == "POST") as added:
                 card.get_by_role("button", name="Подтвердить привязку", exact=True).click()
