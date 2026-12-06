@@ -11,6 +11,7 @@ Kiwi TCMS лежит проверка «действие → ожидание»,
 from __future__ import annotations
 
 import re
+from html import unescape
 from urllib.parse import urlsplit
 
 import pytest
@@ -41,19 +42,20 @@ def test_sitemap_xml_is_available(web_client: QaHttpClient, steps) -> None:
         )
 
 
-def test_catalog_page_title(web_client: QaHttpClient, steps) -> None:
-    """`/rs` отдаёт страницу каталога с заголовком `Katalog | Tamir`."""
-    with steps("Открыть страницу каталога `/rs`", "Страница отвечает 200"):
-        response = web_client.get("/rs")
-        assert response.status_code == 200, f"/rs вернул {response.status_code}, ожидался 200"
+@pytest.mark.parametrize(("path", "expected"), [
+    ("/rs", "Muške kape, buffovi i balaklave | TAMIR"),
+    ("/en", "Men’s Hats, Neck Gaiters and Balaclavas | TAMIR"),
+], ids=["sr", "en"])
+def test_catalog_page_title(web_client: QaHttpClient, steps, path: str, expected: str) -> None:
+    """Главная каждой локали показывает ассортимент магазина в заголовке."""
+    with steps(f"Открыть {path}", "Страница отвечает 200"):
+        response = web_client.get(path)
+        assert response.status_code == 200
 
-    with steps("Посмотреть заголовок вкладки браузера", "`<title>` содержит «Katalog | Tamir»"):
+    with steps("Посмотреть заголовок вкладки браузера", expected):
         match = _TITLE_RE.search(response.text)
-        assert match is not None, "в HTML страницы /rs не найден тег <title>"
-        title = match.group("title").strip()
-        assert "Katalog | Tamir" in title, (
-            f"в <title> не найдено 'Katalog | Tamir', получено: {title!r}"
-        )
+        assert match is not None, f"В HTML страницы {path} нет <title>"
+        assert unescape(match.group("title")).strip() == expected
 
 
 def test_root_redirects_to_locale(web_client: QaHttpClient, config: QaConfig, steps) -> None:
