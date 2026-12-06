@@ -23,6 +23,7 @@ import re
 import pytest
 
 from qa.config import load_config
+from qa.order_telegram import verify_delivery
 from qa.medusa_admin import MedusaAdminClient
 from qa.ui import ACCOUNT_ORDERS, CONFIRMED_RE, Storefront
 
@@ -76,7 +77,7 @@ def _cleanup_test_data(api_client, admin_client: MedusaAdminClient):
 
 
 def test_registered_customer_places_order(
-    page, steps, admin_client: MedusaAdminClient, test_account: tuple[str, str]
+    page, steps, admin_client: MedusaAdminClient, test_account: tuple[str, str], order_telegram_group
 ):
     """Зарегистрированный покупатель: вход → карточка → корзина → заказ → он в личном кабинете."""
     email, password = test_account
@@ -176,3 +177,7 @@ def test_registered_customer_places_order(
             _ORDERS_TO_CANCEL.remove(order_id)
         if cart_id:
             _LEFTOVER_CARTS.remove(cart_id)
+
+    if order_telegram_group:
+        with steps("Проверить тему заказа в Telegram", "бот подтвердил доставку карточки в тестовую группу"):
+            verify_delivery(admin_client, order_telegram_group, order_id, number)

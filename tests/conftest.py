@@ -202,3 +202,14 @@ def customer_credentials() -> dict:
         "last_name": "Scenario",
         "phone": "+381 64 123 4567",
     }
+
+
+@pytest.fixture
+def order_telegram_group(admin_client):
+    """Сверить адресат стенда до покупки, если включена проверка доставки в Telegram."""
+    group = os.environ.get("QA_ORDER_TELEGRAM_CHAT_ID", "").strip()
+    if group:
+        config = admin_client.get("/admin/tamir-chat/order-notifications")
+        assert config is not None, admin_client.last_error
+        assert config["enabled"] and config["chatId"] == group, "Проверьте тестовую группу заказов на стенде"
+    return group
