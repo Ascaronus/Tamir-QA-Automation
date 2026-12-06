@@ -54,7 +54,7 @@ def _cleanup_guest_carts(api_client):
             pass
 
 
-def test_guest_buy_from_catalog_to_order(page, steps, admin_client: MedusaAdminClient, order_telegram_group):
+def test_guest_buy_from_catalog_to_order(page, steps, admin_client: MedusaAdminClient):
     """Гость покупает: каталог → карточка → корзина → оформление → номер заказа."""
     shop = Storefront(page)
 
@@ -114,7 +114,7 @@ def test_guest_buy_from_catalog_to_order(page, steps, admin_client: MedusaAdminC
             f"в подтверждении нет номера заказа: {page.locator('main').inner_text()[:300]!r}"
         )
 
-    with steps("Сверить заказ с админкой и убрать тестовые данные", "заказ найден и отменён"):
+    with steps("Сверить заказ с админкой", "совпадают ID и номер заказа"):
         order_id = shop.order_id_from_url()
         body = admin_client.get(f"/admin/orders/{order_id}?fields=id,display_id,status")
         order = body.get("order") if isinstance(body, dict) else None
@@ -122,10 +122,12 @@ def test_guest_buy_from_catalog_to_order(page, steps, admin_client: MedusaAdminC
         assert str(order.get("display_id")) == number, (
             f"номер заказа в витрине {number}, в админке {order.get('display_id')}"
         )
-        assert admin_client.cancel_order(order_id), f"не удалось отменить тестовый заказ {order_id}"
-        if cart_id:
-            _LEFTOVER_CARTS.remove(cart_id)
 
-    if order_telegram_group:
-        with steps("Проверить тему заказа в Telegram", "бот подтвердил доставку карточки в тестовую группу"):
-            verify_delivery(admin_client, order_telegram_group, order_id, number)
+    try:
+        with steps("Дождаться доставки карточки заказа", "Telegram подтвердил отправку"):
+            verify_delivery(admin_client, order_id, number)
+    finally:
+        with steps("Убрать тестовый заказ", "заказ отменён"):
+            assert admin_client.cancel_order(order_id), f"не удалось отменить тестовый заказ {order_id}"
+            if cart_id:
+                _LEFTOVER_CARTS.remove(cart_id)
