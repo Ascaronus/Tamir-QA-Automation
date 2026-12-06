@@ -77,7 +77,7 @@ def _cleanup_test_data(api_client, admin_client: MedusaAdminClient):
 
 
 def test_registered_customer_places_order(
-    page, steps, admin_client: MedusaAdminClient, test_account: tuple[str, str], order_telegram_group
+    page, steps, admin_client: MedusaAdminClient, test_account: tuple[str, str]
 ):
     """Зарегистрированный покупатель: вход → карточка → корзина → заказ → он в личном кабинете."""
     email, password = test_account
@@ -165,19 +165,21 @@ def test_registered_customer_places_order(
             f"заказ №{number} не найден в списке заказов аккаунта: {account_orders[:300]!r}"
         )
 
-    with steps("Сверить заказ с админкой и убрать тестовые данные", "заказ найден и отменён"):
+    with steps("Сверить заказ с админкой", "совпадают ID и номер заказа"):
         # complete в витринном API не отдаёт metadata — данные заказа перечитываем из админки.
         order = admin_client.get_order(order_id)
         assert order, f"заказ {order_id} не найден в админ-API: {admin_client.last_error}"
         assert str(order.get("display_id")) == number, (
             f"номер заказа в кабинете {number}, в админке {order.get('display_id')}"
         )
-        assert admin_client.cancel_order(order_id), f"не удалось отменить тестовый заказ {order_id}"
-        if order_id in _ORDERS_TO_CANCEL:
-            _ORDERS_TO_CANCEL.remove(order_id)
-        if cart_id:
-            _LEFTOVER_CARTS.remove(cart_id)
 
-    if order_telegram_group:
-        with steps("Проверить тему заказа в Telegram", "бот подтвердил доставку карточки в тестовую группу"):
-            verify_delivery(admin_client, order_telegram_group, order_id, number)
+    try:
+        with steps("Дождаться доставки карточки заказа", "Telegram подтвердил отправку"):
+            verify_delivery(admin_client, order_id, number)
+    finally:
+        with steps("Убрать тестовый заказ", "заказ отменён"):
+            assert admin_client.cancel_order(order_id), f"не удалось отменить тестовый заказ {order_id}"
+            if order_id in _ORDERS_TO_CANCEL:
+                _ORDERS_TO_CANCEL.remove(order_id)
+            if cart_id:
+                _LEFTOVER_CARTS.remove(cart_id)
