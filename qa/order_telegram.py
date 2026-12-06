@@ -14,6 +14,7 @@ def verify_delivery(admin, group, order_id, number):
         rows = config["recent"]
         if rows:
             assert len(rows) == 1 and rows[0]["order_id"] == order_id and str(rows[0]["display_id"]) == number
+            assert rows[0]["chat_id"] == group, "Заказ поставлен в очередь для другой Telegram-группы"
             if rows[0]["state"] == "sent":
                 return
             assert rows[0]["state"] in {"pending", "sending"}, f"Telegram: {rows[0]['state']} {rows[0]['error_code']}"
