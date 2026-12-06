@@ -16,6 +16,7 @@ import re
 
 import pytest
 
+from qa.order_telegram import verify_delivery
 from qa.medusa_admin import MedusaAdminClient
 from qa.medusa_store import MedusaStoreClient
 from qa.ui import CONFIRMED_RE, Storefront
@@ -53,7 +54,7 @@ def _cleanup_guest_carts(api_client):
             pass
 
 
-def test_guest_buy_from_catalog_to_order(page, steps, admin_client: MedusaAdminClient):
+def test_guest_buy_from_catalog_to_order(page, steps, admin_client: MedusaAdminClient, order_telegram_group):
     """Гость покупает: каталог → карточка → корзина → оформление → номер заказа."""
     shop = Storefront(page)
 
@@ -124,3 +125,7 @@ def test_guest_buy_from_catalog_to_order(page, steps, admin_client: MedusaAdminC
         assert admin_client.cancel_order(order_id), f"не удалось отменить тестовый заказ {order_id}"
         if cart_id:
             _LEFTOVER_CARTS.remove(cart_id)
+
+    if order_telegram_group:
+        with steps("Проверить тему заказа в Telegram", "бот подтвердил доставку карточки в тестовую группу"):
+            verify_delivery(admin_client, order_telegram_group, order_id, number)
