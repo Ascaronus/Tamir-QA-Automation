@@ -774,3 +774,32 @@ def test_e2e_39_staff_link_badge(admin_context, config, api_client, admin_client
             _check_list_badge(admin_context, config, "users", staff["id"], staff["email"], None)
     finally:
         card.close()
+
+
+@allure.title("TB-53. Админ видит ошибку установки webhook после сохранения токена")
+def test_chat_webhook_install_error(admin_context, config: QaConfig, steps):
+    """Проверка частичного успеха в UI с перехватом записи секрета в браузере."""
+    page = admin_context.new_page()
+    requests = []
+
+    def saved_without_webhook(route):
+        requests.append((route.request.method, route.request.post_data_json["kind"]))
+        route.fulfill(json={"telegram": {"state": "ok", "installCode": "PUBLIC_BACKEND_URL_REQUIRED"}})
+
+    try:
+        page.route("**/admin/tamir-chat/secrets", saved_without_webhook)
+        steps("Открыть TAMIR Chat под управляющим", "Вкладка Telegram доступна")
+        page.goto(_admin_url(config, "/app/tamir-chat"))
+        page.get_by_role("tab", name="Telegram", exact=True).click()
+        token = page.locator('input[type="password"]:visible')
+        token.fill("tb53-test-value")
+        steps("Сохранить тестовый токен при имитации ошибки установки webhook",
+              "Поле очищено, виден код ошибки, общего сообщения об успехе нет")
+        page.get_by_role("button", name="Сохранить / заменить токен", exact=True).click()
+        expect(page.get_by_text("Токен сохранён, но webhook не установлен. Код ошибки: PUBLIC_BACKEND_URL_REQUIRED",
+                                exact=True)).to_be_visible()
+        expect(token).to_have_value("")
+        expect(page.get_by_text("Сохранено / выполнено успешно", exact=True)).not_to_be_visible()
+        assert requests == [("POST", "telegram")]
+    finally:
+        page.close()
