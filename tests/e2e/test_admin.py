@@ -59,6 +59,7 @@ from playwright.sync_api import TimeoutError as PlaywrightTimeoutError
 
 from qa.config import QaConfig
 from qa.http import GUARD_COOKIE
+from qa.product_feed import FEED_PATH, parse_feed
 from qa.reviews import register_and_login
 from qa.staff_access import StaffAccessCustomer, temporary_employee
 from qa.ui import Storefront
@@ -649,6 +650,9 @@ def test_e2e_38_customer_admin_access(page, admin_context, config, api_client, a
             user = response.json()["user"]
             assert (user["id"], user["email"]) == (link["user_id"], customer.email)
 
+        with steps("Открыть товарные фиды назначенным администратором", "Можно только просматривать фид"):
+            _check_feed_read_only(panel, config)
+
         with steps("открыть профиль сотрудника из Settings → Users", "виден его успешный вход в админку"):
             profile = admin_context.new_page()
             try:
@@ -801,5 +805,128 @@ def test_chat_webhook_install_error(admin_context, config: QaConfig, steps):
         expect(token).to_have_value("")
         expect(page.get_by_text("Сохранено / выполнено успешно", exact=True)).not_to_be_visible()
         assert requests == [("POST", "telegram")]
+    finally:
+        page.close()
+
+
+def _open_feed_dashboard(page, config):
+    endpoint = _admin_url(config, "/admin/product-feeds")
+    with page.expect_response(lambda r: r.url == endpoint and r.request.method == "GET") as result:
+        page.goto(_admin_url(config, "/app/product-feeds"), wait_until="domcontentloaded")
+    assert result.value.status == 200
+    expect(page.get_by_role("heading", name="Товарные фиды", exact=True)).to_be_visible()
+    return result.value.json()
+
+
+def _check_feed_read_only(panel, config):
+    dashboard = _open_feed_dashboard(panel, config)
+    assert dashboard["write"] is False and dashboard["channels"] == []
+    expect(panel.get_by_text("Доступ только для просмотра", exact=True)).to_be_visible()
+    for title in ("Обновить сейчас", "Проверить фид"):
+        expect(panel.get_by_role("button", name=title, exact=True)).to_have_count(0)
+    # У пустой команды нет побочных эффектов даже при регрессии проверки прав.
+    denied_post = panel.request.post(_admin_url(config, "/admin/product-feeds"), data={})
+    assert denied_post.status == 403
+
+
+def test_e2e_42_product_feed_dashboard(admin_context, config, steps):
+    """Штатный администратор открывает отчёт фида, скачивает XML и проверяет отдельный SKU."""
+    page = admin_context.new_page()
+    try:
+        with steps("Открыть товарные фиды в Medusa", "Виден опубликованный каталог и действия администратора"):
+            data = _open_feed_dashboard(page, config)
+            assert data["write"] is True and data["active"]
+            assert data["url"] == config.web_url + FEED_PATH
+            expect(page.get_by_role("link", name="Открыть XML")).to_have_attribute("href", data["url"])
+            for name in ("Проверить фид", "Обновить сейчас"):
+                expect(page.get_by_role("button", name=name, exact=True)).to_be_visible()
+            expect(page.get_by_role("heading", name="Опубликованный каталог")).to_be_visible()
+            report = data["report"]
+            assert report["total"] == report["available"] + report["soldOut"] + report["backorder"]
+            assert len(report["rows"]) == report["total"] + report["excluded"]
+
+        with steps("Скачать опубликованную версию", "Состав файла совпадает с выгруженными SKU"):
+            with page.expect_download() as download:
+                page.get_by_role("button", name="Скачать XML").click()
+            file = download.value
+            try:
+                assert file.suggested_filename == "products-rs.xml"
+                offers = parse_feed(file.path().read_bytes(), config.web_url)
+            finally:
+                file.delete()
+            exported = [row for row in report["rows"] if row.get("xml")]
+            assert len(exported) == report["total"] == len(offers)
+            assert {row["id"] for row in exported} == offers.keys()
+
+        with steps("Перейти по вкладкам фида", "Диагностика, категории, настройки и журнал открываются"):
+            for tab, heading in (
+                ("Диагностика", r"^Последняя (попытка|публикация)$"),
+                ("Категории", "^Категории витрины$"),
+                ("Настройки", "^Автообновление$"),
+                ("Журнал", "^История версий$"),
+            ):
+                page.get_by_role("tab", name=re.compile("^" + tab)).click()
+                expect(page.get_by_role("heading", name=re.compile(heading))).to_be_visible()
+        with steps("Найти вариант и открыть XML", "Панель показывает именно выбранную запись отчёта"):
+            row = exported[0]
+            page.get_by_role("tab", name="Товары", exact=True).click()
+            page.get_by_placeholder("Название, SKU или причина").fill(row["id"])
+            preview = page.get_by_role("button", name="XML", exact=True)
+            expect(preview).to_have_count(1)
+            preview.click()
+            drawer = page.get_by_role("dialog")
+            expect(drawer.locator("pre.feed-xml")).to_have_text(row["xml"])
+            expect(drawer.get_by_role("link", name="Открыть карточку")).to_have_attribute(
+                "href", offers[row["id"]].url
+            )
+    finally:
+        page.close()
+
+
+def test_e2e_43_product_feed_controls(admin_context, config, steps):
+    """Проверка, обновление и пауза используют текущую ревизию, конфликт виден оператору."""
+    page = admin_context.new_page()
+    commands = []
+    try:
+        with steps("Загрузить настройки фида", "Получена текущая ревизия"):
+            data = _open_feed_dashboard(page, config)
+            assert data["write"] is True
+            revision = data["revision"]
+            state = dict(data, pending=0, error=None)
+
+        # После чтения реального отчёта все команды и фоновый опрос остаются в этой вкладке.
+        def intercept(route):
+            request = route.request
+            if request.method == "POST":
+                payload = request.post_data_json
+                commands.append(payload)
+                action = payload.get("action")
+                if action == "refresh":
+                    route.fulfill(status=409, json={"message": "Версия фида изменилась"})
+                    return
+                state["revision"] += 1
+                if action in ("pause", "resume"):
+                    state["paused"] = action == "pause"
+            route.fulfill(json=state)
+
+        page.route("**/admin/product-feeds**", intercept)
+        with steps("Нажать «Проверить фид», затем «Обновить сейчас»", "Видна ошибка конфликта ревизий"):
+            page.get_by_role("button", name="Проверить фид", exact=True).click()
+            page.get_by_role("button", name="Обновить сейчас", exact=True).click()
+            expect(page.get_by_text("Версия фида изменилась", exact=True)).to_be_visible()
+            assert commands == [
+                {"action": "validate", "revision": revision},
+                {"action": "refresh", "revision": revision + 1},
+            ]
+        with steps("Дважды переключить автообновление", "Подпись меняется, после ошибки ревизия сохранена"):
+            page.get_by_role("tab", name="Настройки", exact=True).click()
+            actions = [("Приостановить", "pause"), ("Возобновить", "resume")]
+            if data["paused"]:
+                actions.reverse()
+            for index, (label, action) in enumerate(actions):
+                page.get_by_role("button", name=label, exact=True).click()
+                expect(page.get_by_role("button", name=actions[1 - index][0], exact=True)).to_be_enabled()
+                assert commands[-1] == {"action": action, "revision": revision + 1 + index}
+            assert len(commands) == 4
     finally:
         page.close()

@@ -64,6 +64,10 @@ ALLOWED_FEATURES: frozenset[str] = frozenset(
 )
 
 FEATURE_BY_FILE: dict[str, str] = {
+    "tests/unit/test_feed_parser.py": "Инфраструктура QA",
+    "tests/scenario/test_feed_cart.py": "Корзина",
+    "tests/e2e/test_feed_product.py": "Карточка товара",
+    "tests/contracts/test_product_feed.py": "Контракты API",
     # API лавки
     "tests/api/test_chat_images.py": "Чат",
     "tests/api/test_checkout_scenarios.py": "Оформление заказа",
@@ -142,6 +146,10 @@ FEATURE_BY_FILE: dict[str, str] = {
 }
 
 STORY_BY_FILE: dict[str, str] = {
+    "tests/unit/test_feed_parser.py": "Разбор XML товарного фида",
+    "tests/scenario/test_feed_cart.py": "Сумма в корзине и цена в фиде",
+    "tests/e2e/test_feed_product.py": "Переход из товарного фида",
+    "tests/contracts/test_product_feed.py": "Товарный фид Сербии и фотографии",
     "tests/api/test_chat_images.py": "Картинки в чате через API",
     "tests/api/test_checkout_scenarios.py": "Заказ гостя через API",
     "tests/api/test_medusa_publishable_key_guard.py": "Publishable-ключ у API лавки",
