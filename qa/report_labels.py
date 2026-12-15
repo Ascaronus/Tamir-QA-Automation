@@ -112,6 +112,7 @@ FEATURE_BY_FILE: dict[str, str] = {
     "tests/e2e/test_registered_customer_journey.py": "Сквозные сценарии",
     # Интерфейс и вёрстка
     "tests/e2e/test_cookie_banner.py": "Интерфейс сайта",
+    "tests/e2e/test_header_contacts.py": "Интерфейс сайта",
     "tests/e2e/test_language_switch.py": "Интерфейс сайта",
     "tests/e2e/test_mobile.py": "Мобильная вёрстка",
     # Кабинет администратора
@@ -163,6 +164,7 @@ STORY_BY_FILE: dict[str, str] = {
     "tests/e2e/test_delivery_choice.py": "Выбор способа доставки",
     "tests/e2e/test_guest_cart_persistence.py": "Гостевая корзина между страницами",
     "tests/e2e/test_guest_shop_journey.py": "Полный путь покупки гостя",
+    "tests/e2e/test_header_contacts.py": "Контакты и общая шапка витрины",
     "tests/e2e/test_language_switch.py": "Переключение языка интерфейса",
     "tests/e2e/test_mobile.py": "Витрина на экране смартфона",
     "tests/e2e/test_password_reset.py": "Форма восстановления пароля",
