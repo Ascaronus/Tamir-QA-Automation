@@ -25,6 +25,20 @@ qa-e2e  ──┘
 без секретов и без доступа к стенду. Это тот статус-чек, который требует защита
 ветки перед auto-merge. Отчёта он не публикует.
 
+### Где искать результат проверок шапки и фида
+
+| Задание | Что должно попасть в результат |
+| --- | --- |
+| `qa-unit` на PR | Офлайн-тесты, в том числе разбор XML в версии с [PR №59](https://github.com/Ascaronus/Tamir-QA-Automation/pull/59) |
+| `qa-smoke` | В том числе маркер `contract` для доступности XML, локали и фотографий |
+| `qa-e2e` | Общая шапка, карточки по ссылкам фида, сравнение с корзиной, панель и права Medusa |
+
+Если в отчёте нет нужного сценария, проверьте версию ветки, тип запуска, результат
+[проверки доступа к API](ENVIRONMENTS.md#доступ-к-защищённому-api-стенда) и причины пропусков.
+[Как воспроизвести выборочно](HEADER-AND-FEED.md). В локальном запуске с общим каталогом
+Allure каждая следующая команда pytest очищает предыдущие результаты. Для общего отчёта
+передайте пути одним вызовом или задайте разные `--alluredir`.
+
 ## 1. `qa-smoke` — self-hosted runner на staging
 
 Runner с лейблами `[self-hosted, linux, tamir-qa]` живёт на том же хосте, где
@@ -82,7 +96,8 @@ Chromium кладётся в каталог раннера `~/.cache/ms-playwrig
 
 Секреты этого джоба — только имена переменных: `MEDUSA_PUBLISHABLE_API_KEY`,
 `MEDUSA_ADMIN_EMAIL`, `MEDUSA_ADMIN_PASSWORD`, `MAILPIT_URL`, `MAILPIT_USER`,
-`MAILPIT_PASSWORD`, `QA_WEB_EMAIL`, `QA_WEB_PASSWORD`; адреса стенда приходят
+`MAILPIT_PASSWORD`, `QA_WEB_EMAIL`, `QA_WEB_PASSWORD`, `QA_CAPTCHA_BYPASS_TOKEN` и
+`QA_STAGING_GUARD_PASSWORD`. Адреса стенда приходят
 из `vars.WEB_URL` / `vars.API_URL`.
 
 Ещё в этом джобе заданы переменные очереди стартов регистрации
@@ -116,7 +131,7 @@ with:
 ```
 
 `pattern` нужен потому, что результатов два: у `qa-smoke` — `unit`/`smoke`/`api`/
-`seo`/`catalog`, у `qa-e2e` — `e2e`/`scenario`. Каталоги не сливаются в один,
+`seo`/`catalog`/`contract`, у `qa-e2e` — `e2e`/`scenario`. Каталоги не сливаются в один,
 а склеиваются шагом «Объединение результатов для отчёта» (`cp -a` обоих в
 `.tmp/allure-results`), после чего:
 
@@ -386,17 +401,18 @@ gh run view <run_id> --repo Ascaronus/Tamir-QA-Automation --log-failed
 
 | Имя | Где используется |
 | --- | --- |
+| `QA_STAGING_GUARD_PASSWORD` | `qa-smoke` и `qa-e2e` используют пароль защиты API, если он необходим для раннера |
 | `MEDUSA_PUBLISHABLE_API_KEY` | `qa-smoke`, `qa-e2e`: позитивные проверки store-API с publishable-ключом |
 | `MEDUSA_ADMIN_EMAIL`, `MEDUSA_ADMIN_PASSWORD` | `qa-e2e`: штатный администратор для отмены заказов, выдачи и отзыва прав в E2E-38, привязки в E2E-39 и уборки данных |
 | `MAILPIT_URL`, `MAILPIT_USER`, `MAILPIT_PASSWORD` | `qa-e2e`: чтение тестовой почты (доступно только из локальной сети стенда) |
 | `QA_WEB_EMAIL`, `QA_WEB_PASSWORD` | `qa-e2e`: учётка постоянного тестового покупателя на стенде (регистрация закрыта Turnstile, см. [FINDINGS-frontend-backend.md](FINDINGS-frontend-backend.md)) |
 | `QA_CAPTCHA_BYPASS_TOKEN` | `qa-e2e`: QA-обход Turnstile на стенде — поле в теле запроса `_qa_captcha_bypass` (`qa/http.py`); продукт принимает его только для хостов `test.tamir.rs` / `test-api.tamir.rs` |
 | `TCMS_URL`, `TCMS_USER`, `TCMS_PASSWORD` | `qa-report`: сидинг каталога и перенос результатов в Kiwi TCMS; `qa-tcms`: проверки интеграции (`-m tcms`) |
-| `vars.WEB_URL`, `vars.API_URL` | `qa-e2e`: адреса стенда (конфигурационные переменные, не секреты) |
+| `vars.WEB_URL`, `vars.API_URL` | `qa-smoke`, `qa-e2e`: адреса стенда (конфигурационные переменные, не секреты) |
 
-Без этих переменных зависящие от них проверки скипаются, а не падают: например,
-без `MEDUSA_PUBLISHABLE_API_KEY` позитивная проверка с ключом скипается, а
-негативная (`400 not_allowed`) работает всегда.
+Сценарии с необязательными фикстурами могут получить статус `skipped`. Если раннеру
+нужен пароль защиты API, ошибка предварительной проверки завершает задание с ошибкой
+до начала сценариев. Для сверки цен в корзине нужен действующий ключ Store API стенда.
 
 ## Известные проблемы и как они были починены
 

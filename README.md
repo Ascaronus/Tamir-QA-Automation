@@ -34,6 +34,10 @@ uv run pytest
 Если активировать окружение (`source .venv/bin/activate`), команды выглядят
 проще: `playwright install chromium` и `pytest`.
 
+[Шапка и товарный фид](docs/HEADER-AND-FEED.md) — команды для гостя, покупателя и администратора,
+необходимая версия тестов и диагностика. Перед сетевым прогоном проверьте
+[доступ к API стенда](docs/ENVIRONMENTS.md#доступ-к-защищённому-api-стенда).
+
 Выборочный запуск по маркерам (`unit`, `smoke`, `api`, `contract`, `seo`, `catalog`,
 `e2e`, `scenario`, `checkout`, `tcms` — они объявлены в `pytest.ini`):
 
@@ -42,7 +46,7 @@ pytest -m "(unit or smoke or api or seo or catalog or contract) and not (scenari
 pytest -m "e2e or scenario"                         # как в job qa-e2e
 pytest -m smoke                  # только витрина
 pytest -m api                    # только Medusa API (в том числе сценарии оформления)
-pytest -m contract               # контракты ответов store API (pydantic-схемы)
+pytest -m contract               # контракты Store API и публичного XML в версии с PR №59
 pytest -m seo                    # закрытие стенда от индексации
 pytest -m catalog                # поведение витрины: каталог, карточка, корзина, локализация
 pytest -m e2e                    # браузерные пути покупателя
@@ -50,12 +54,11 @@ pytest -m checkout                # оформление заказа (брау�
 pytest -m tcms                   # интеграция с Kiwi TCMS, вручную (см. docs/TCMS.md)
 ```
 
-Браузерные и сценарные прогоны дополнительно требуют доступ к админке Medusa
-(`MEDUSA_ADMIN_EMAIL`, `MEDUSA_ADMIN_PASSWORD` штатного администратора для отмены заказов
-и управления доступом тестового покупателя в E2E-38 и E2E-39) и,
-для проверки писем, к Mailpit (`MAILPIT_URL`, `MAILPIT_USER`, `MAILPIT_PASSWORD`;
-на стенде он ещё и за HTTP Basic). Без этих переменных соответствующие проверки
-скипаются, а не падают.
+Гостевые проверки шапки и публичного XML выполняются без учётной записи Medusa.
+Для тестов панели, отмены заказов и управления правами нужны `MEDUSA_ADMIN_EMAIL` и
+`MEDUSA_ADMIN_PASSWORD` штатного администратора. Для проверки писем нужен Mailpit
+(`MAILPIT_URL`, `MAILPIT_USER`, `MAILPIT_PASSWORD`). Пропуск сценария из-за отсутствия
+учётных данных не подтверждает работоспособность функции.
 
 Для `tcms`-проверок нужны переменные `TCMS_URL`, `TCMS_USER`, `TCMS_PASSWORD`
 (только из локального `.env` или из GitHub Actions secrets — в репозитории их нет).
@@ -86,6 +89,7 @@ Allure-результаты складываются в `.tmp/allure-results` (�
 
 | Документ | О чём |
 | --- | --- |
+| [`docs/HEADER-AND-FEED.md`](docs/HEADER-AND-FEED.md) | проверка шапки, фида, карточек, корзины и Medusa по отдельности |
 | `docs/ENVIRONMENTS.md` | куда имеют право ходить прогоны, как устроен guard по хостам, маркеры и тестовые данные |
 | `docs/TEST-PLAN.md` | план тестирования по вехам: §13 — SEO и каталог, §14 — браузерные E2E, §15 — сценарии оформления через API, §16 — тестовые данные и уборка |
 | `docs/REPORTING.md` | как прогон попадает на `qa.tamir.rs`: Allure, шаги тестов, `runs.json`, права, почему версии действий зафиксированы |
