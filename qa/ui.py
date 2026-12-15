@@ -836,7 +836,13 @@ class Storefront:
 
 # --- Шапка и навигация -----------------------------------------------------------------
 SHOP_HEADER = "header.shop-header"
-HEADER_BRAND = SHOP_HEADER + " a.header-brand"
+HEADER_BRAND = SHOP_HEADER + " .header-brand a.brand-link"
+HEADER_CONTACTS = SHOP_HEADER + " .header-contacts"
+HEADER_CONTACT_LABEL = HEADER_CONTACTS + " .header-contact-label"
+HEADER_PHONE = HEADER_CONTACTS + " a.header-phone"
+HEADER_MESSENGERS = HEADER_CONTACTS + " .header-messengers a"
+HEADER_CATEGORIES = SHOP_HEADER + " .header-categories"
+HEADER_LOCALE = SHOP_HEADER + " .header-language"
 MOBILE_MENU_BUTTON = SHOP_HEADER + " button.mobile-menu"
 CATEGORIES_NAV = SHOP_HEADER + " div.header-categories nav.category-nav-horizontal"
 CATEGORIES_LINKS = CATEGORIES_NAV + " a"
