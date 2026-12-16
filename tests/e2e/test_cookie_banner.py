@@ -2,6 +2,9 @@
 
 from __future__ import annotations
 
+import re
+from urllib.parse import urlsplit
+
 import allure
 import pytest
 
@@ -11,16 +14,30 @@ from qa.ui import (
     COOKIE_BANNER,
     COOKIE_BANNER_LINKS,
     COOKIE_REJECT_BUTTON,
+    COOKIE_SETTINGS_TRIGGER,
     Storefront,
 )
 
 pytestmark = [pytest.mark.e2e]
 
-# ЗАМЕТКА ПО КОНТРАКТУ (в тест не входит, отправлено в отчёт): настройка cookie из подвала
-# недоступна тесту — COOKIE_SETTINGS_TRIGGER = 'button[aria-controls="cookie-banner"]' на
-# живом стенде даёт count=0, хотя кнопка «Podešavanja kolačića» в nav.footer-bottom есть:
-#     <button type="button" class="underline underline-offset-4">Podešavanja kolačića</button>
-# то есть атрибута aria-controls у неё нет.
+
+def _intercept_analytics(context):
+    """Сохраняем только хосты и блокируем запросы даже при регрессии защиты стенда."""
+    requests = []
+
+    def intercept(route):
+        requests.append(urlsplit(route.request.url).hostname)
+        route.abort()
+
+    pattern = re.compile(r"^https?://(?:[\w-]+\.)*(?:googletagmanager\.com|google-analytics\.com|analytics\.google\.com)/")
+    context.route(pattern, intercept)
+    return requests
+
+
+def _check_no_analytics(page, requests):
+    assert page.locator("#tamir-google-tag").count() == 0
+    assert page.evaluate("typeof window.gtag === 'undefined'")
+    assert not requests, f"Запросы аналитики со стенда: {requests}"
 
 
 def _fresh_visitor(browser, base_url: str):
@@ -31,6 +48,7 @@ def _fresh_visitor(browser, base_url: str):
     свои параметры задаём.
     """
     return browser.new_context(
+        service_workers="block",
         locale="sr-RS",
         viewport={"width": 1440, "height": 900},
         base_url=base_url,
@@ -49,6 +67,7 @@ def _consent_value(context) -> str | None:
 def test_new_visitor_rejects_analytics_cookie(browser, base_url, steps):
     """Первый визит: баннер виден, «Odbij analitiku» ставит rejected и закрывает баннер."""
     context = _fresh_visitor(browser, base_url)
+    analytics = _intercept_analytics(context)
     page = context.new_page()
     shop = Storefront(page)
     try:
@@ -57,6 +76,7 @@ def test_new_visitor_rejects_analytics_cookie(browser, base_url, steps):
             shop.goto("/rs/catalog")
             banner = page.locator(COOKIE_BANNER)
             banner.first.wait_for(state="visible", timeout=15_000)
+            _check_no_analytics(page, analytics)
             assert banner.count() == 1, (
                 f"баннеров cookie {banner.count()!r}, ожидался один ({COOKIE_BANNER})"
             )
@@ -95,14 +115,18 @@ def test_new_visitor_rejects_analytics_cookie(browser, base_url, steps):
                 f"после перезагрузки {CONSENT_COOKIE_NAME}={_consent_value(context)!r}, "
                 "ожидался rejected"
             )
+            page.locator(COOKIE_SETTINGS_TRIGGER).click()
+            page.locator(COOKIE_BANNER).wait_for(state="visible")
+            _check_no_analytics(page, analytics)
     finally:
         context.close()
 
 
 @allure.severity(allure.severity_level.NORMAL)
 def test_new_visitor_accepts_analytics_cookie(browser, base_url, steps):
-    """Первый визит: «Prihvati analitiku» ставит accepted и тоже снимает баннер."""
+    """Стенд не загружает GA4 после принятия cookie, перезагрузки и отзыва согласия из подвала."""
     context = _fresh_visitor(browser, base_url)
+    analytics = _intercept_analytics(context)
     page = context.new_page()
     shop = Storefront(page)
     try:
@@ -111,6 +135,7 @@ def test_new_visitor_accepts_analytics_cookie(browser, base_url, steps):
             shop.goto("/rs/catalog")
             banner = page.locator(COOKIE_BANNER)
             banner.first.wait_for(state="visible", timeout=15_000)
+            _check_no_analytics(page, analytics)
             assert _consent_value(context) is None, (
                 f"новый посетитель пришёл уже с согласием: {CONSENT_COOKIE_NAME}="
                 f"{_consent_value(context)!r}"
@@ -128,6 +153,8 @@ def test_new_visitor_accepts_analytics_cookie(browser, base_url, steps):
                 "ожидался accepted"
             )
 
+            _check_no_analytics(page, analytics)
+
         with steps("перезагрузить страницу", "согласие сохранено: баннер больше не показывается"):
             page.reload(wait_until="domcontentloaded")
             assert page.locator(COOKIE_BANNER).count() == 0, (
@@ -138,5 +165,17 @@ def test_new_visitor_accepts_analytics_cookie(browser, base_url, steps):
                 f"после перезагрузки {CONSENT_COOKIE_NAME}={_consent_value(context)!r}, "
                 "ожидался accepted"
             )
+
+        with steps("Открыть настройки в подвале", "После загрузки с сохранённым согласием GA4 на стенде отключён"):
+            # Видимый баннер подтверждает, что компонент обработал cookie после гидратации.
+            page.locator(COOKIE_SETTINGS_TRIGGER).click()
+            page.locator(COOKIE_BANNER).wait_for(state="visible")
+            _check_no_analytics(page, analytics)
+
+        with steps("Отозвать согласие", "Выбор сохранён, обращений к Google Analytics нет"):
+            page.locator(COOKIE_REJECT_BUTTON).click()
+            page.locator(COOKIE_BANNER).wait_for(state="detached")
+            assert _consent_value(context) == "rejected"
+            _check_no_analytics(page, analytics)
     finally:
         context.close()
