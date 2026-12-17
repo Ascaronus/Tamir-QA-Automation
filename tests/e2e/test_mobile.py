@@ -271,15 +271,33 @@ def test_catalog_count_matches_cards(browser, base_url, steps):
 def test_burger_menu_opens_sidebar(browser, base_url, steps):
     """Бургер в шапке открывает ``dialog#store-sidebar`` и закрывается кнопкой Zatvori.
 
-    Проверяем доступное состояние до открытия, внутри диалога и после закрытия.
+    Задерживаем JS витрины, затем проверяем первый доступный клик и закрытие.
     """
     context = _mobile_context(browser, base_url)
     page = context.new_page()
     errors = _watch(page)
     try:
-        page.goto("/rs", wait_until="domcontentloaded")
-        burger = page.locator(MOBILE_MENU_BUTTON).first
-        burger.wait_for(state="visible", timeout=30_000)
+        # Удерживаем только JS Next.js, чтобы проверить серверную разметку без гонки с React.
+        chunks = "**/_next/static/**/*.js"
+        pending = []
+        scripts_released = False
+
+        def defer_script(route):
+            if scripts_released:
+                route.continue_()
+            else:
+                pending.append(route)
+
+        page.route(chunks, defer_script)
+        page.goto("/rs", wait_until="commit")
+        burger = page.locator(MOBILE_MENU_BUTTON)
+        expect(burger).to_be_visible(timeout=30_000)
+        expect(burger).to_be_disabled()
+        scripts_released = True
+        for route in pending:
+            route.continue_()
+        page.unroute(chunks)
+        expect(burger).to_be_enabled(timeout=30_000)
         box = burger.bounding_box()
         assert box and box["width"] >= 40 and box["height"] >= 40, (
             f"бургер {box} меньше тач-цели 44px"
@@ -290,14 +308,12 @@ def test_burger_menu_opens_sidebar(browser, base_url, steps):
 
         burger.click()
         drawer = page.locator(SIDEBAR_DRAWER)
-        drawer.wait_for(state="visible", timeout=10_000)
-        assert page.evaluate(
-            "() => document.querySelector('dialog#store-sidebar').hasAttribute('open')"
-        ), "после клика по бургеру у dialog#store-sidebar нет атрибута open"
+        expect(drawer).to_be_visible(timeout=10_000)
+        expect(drawer).to_have_js_property("open", True)
         expect(burger).to_have_attribute("aria-expanded", "true")
         expect(drawer).to_have_attribute("aria-modal", "true")
         links = page.locator(SIDEBAR_LINKS)
-        assert links.count() == 3, f"в drawer {links.count()} ссылок, ждём 3 (Svi proizvodi + 2 категории)"
+        expect(links).to_have_count(3, timeout=10_000)
         assert links.first.inner_text().strip() == "Svi proizvodi"
         assert links.nth(1).get_attribute("href") == "/rs/catalog/kape"
 
