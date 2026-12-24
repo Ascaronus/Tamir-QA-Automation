@@ -3,7 +3,7 @@ pytest-playwright>=0.10.0
 requests>=2.34.2
 allure-pytest>=2.16.2
 python-dotenv>=1.2.4
-PyYAML>=6.0.4
+PyYAML>=6.0.5
 Pillow>=13.0.0
 pydantic>=2.14.4
 
