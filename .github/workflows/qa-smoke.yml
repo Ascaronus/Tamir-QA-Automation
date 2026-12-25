@@ -221,12 +221,9 @@ jobs:
       # того же хоста), поэтому окно общее на весь стенд, а не на IP
       # отправителя; троттлер держит журнал в файле, а не в процессе.
       # Путь фиксим явно: actions/checkout с clean: true стирал бы журнал в
-      # workspace, а TMPDIR раннера в логах не виден. Квота 10/час — запас вниз от
-      # окна в 30: часть общего часа забирают соседние прогоны и ручные проверки, а
-      # полный qa-e2e может потребовать больше одного окна.
+      # workspace. Интервал и бюджет берём из qa/rate_limit.py, чтобы CI
+      # использовал те же значения, что и офлайн-проверки очереди.
       QA_RATE_LEDGER: /tmp/tamir-qa-rate-limit.json
-      QA_REG_START_MIN_INTERVAL: "100"
-      QA_REG_STARTS_PER_HOUR: "10"
       QA_REG_START_MAX_WAIT: "3700"
       # Пути каталогов браузеров не задаём: Playwright сам кладёт их в
       # ~/.cache/ms-playwright раннера по ревизии сборки (chromium-<rev>), поэтому
@@ -297,7 +294,7 @@ jobs:
         run: |
           set -euo pipefail
           source .venv/bin/activate
-          pytest -m "e2e or scenario" --alluredir=.tmp/allure-e2e ${{ inputs.headed && '--headed' || '' }}
+          pytest -m "e2e or scenario" --durations=20 --alluredir=.tmp/allure-e2e ${{ inputs.headed && '--headed' || '' }}
 
       - name: Загрузка e2e Allure-результатов
         uses: actions/upload-artifact@v7
@@ -343,7 +340,7 @@ jobs:
     # needs включает qa-e2e: без ожидания e2e-артефакта отчёт собирался бы без
     # браузерных прогонов, а каталог Kiwi TCMS — без e2e-кейсов и их результатов.
     needs: [qa-smoke, qa-e2e]
-    if: github.event_name != 'pull_request'
+    if: ${{ !cancelled() && github.event_name != 'pull_request' }}
     runs-on: ubuntu-latest
     env:
       # Kiwi TCMS: сервисная учётка; её логин и пароль — в секретах репозитория.

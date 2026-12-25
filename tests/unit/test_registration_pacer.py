@@ -220,25 +220,26 @@ def test_window_length_matches_the_stand():
     assert EFFECTIVE_WINDOW_SECONDS > WINDOW_SECONDS
 
 
-def test_defaults_respect_the_staging_budget():
-    """Дефолты укладываются в лимиты стенда: 100 с, 10/час, ожидание до 15 мин."""
-    monkeypatch = pytest.MonkeyPatch()
+def test_hourly_budget_stays_under_the_stand_window():
+    """Оставляем запас под ручные проверки на общем стенде."""
+    assert STARTS_PER_HOUR_DEFAULT <= 30 - 6
+
+
+def test_two_regression_runs_fit_before_hourly_limit(monkeypatch):
+    """Два прогона по 12 стартов подряд не должны ждать следующего часа."""
     for name in (MIN_INTERVAL_ENV, STARTS_PER_HOUR_ENV, MAX_WAIT_ENV):
         monkeypatch.delenv(name, raising=False)
-    assert min_interval_seconds() == 100.0
-    assert starts_per_hour() == 10
     assert max_wait_seconds() == 900.0
-    monkeypatch.undo()
-
-
-def test_hourly_budget_stays_under_the_stand_window():
-    """Квота на час не доходит до окна стенда `registration-send-ip` (30/час)."""
-    assert STARTS_PER_HOUR_DEFAULT <= 30
-    # Окно общее на весь стенд, поэтому квота берётся с запасом вниз: часть часа
-    # тратят соседние прогоны и ручные проверки с того же IP соединения.
-    assert STARTS_PER_HOUR_DEFAULT * 2 <= 30
-    # Но её хватает на полный прогон: qa-e2e делает 8 стартов.
-    assert STARTS_PER_HOUR_DEFAULT >= 8
+    assert starts_per_hour() == STARTS_PER_HOUR_DEFAULT == 24
+    assert min_interval_seconds() == 1.0
+    window = {"starts": []}
+    now = NOW
+    for _ in range(24):
+        slot = next_slot(window, now)
+        assert 0 <= slot - now <= 1
+        window = book_slot(window, slot)
+        now = slot
+    assert next_slot(window, now) == NOW + EFFECTIVE_WINDOW_SECONDS
 
 
 def test_knobs_are_read_from_environment(monkeypatch):

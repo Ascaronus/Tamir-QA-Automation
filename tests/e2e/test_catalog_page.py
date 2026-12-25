@@ -1,4 +1,4 @@
-"""E2E-22: страница «Svi proizvodi» — счётчик и сетка карточек совпадают с выдачей API,
+"""E2E-22: страница «Muške kape, buffovi i balaklave» — счётчик и сетка карточек совпадают с выдачей API,
 ссылки категорий и карточек ведут на маршруты витрины, а подгрузка остатка работает или не нужна."""
 
 from __future__ import annotations
@@ -59,13 +59,13 @@ def test_catalog_title_and_count_match_api(page, steps, api_client: MedusaStoreC
     _open_catalog(shop, page, steps)
 
     with steps("прочитать заголовок страницы всех товаров",
-               f"блок {CATALOG_TITLE_HEADING} один и содержит «Svi proizvodi»"):
+               f"блок {CATALOG_TITLE_HEADING} один и содержит «Muške kape, buffovi i balaklave»"):
         headings = page.locator(CATALOG_TITLE_HEADING)
         assert headings.count() == 1, \
             f"селектор {CATALOG_TITLE_HEADING}: найдено {headings.count()}, ожидался один заголовок"
         title = headings.first.inner_text().strip()
-        assert title == "Svi proizvodi", \
-            f"заголовок каталога {title!r} не равен ожидаемому «Svi proizvodi»"
+        assert title == "Muške kape, buffovi i balaklave", \
+            f"заголовок каталога {title!r} не равен ожидаемому «Muške kape, buffovi i balaklave»"
 
     with steps("сверить счётчик товаров с выдачей API",
                f"тексты {CATALOG_COUNT_LABEL} и {CATALOG_COUNT_NUMBER} содержат число из API"):

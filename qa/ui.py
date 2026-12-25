@@ -289,8 +289,13 @@ class Storefront:
         self.page.goto(path, wait_until="domcontentloaded")
 
     def goto_catalog(self) -> None:
-        self.page.goto("/rs/catalog", wait_until="domcontentloaded")
-        self.page.locator(PRODUCT_CARD).first.wait_for(state="visible", timeout=30_000)
+        response = self.page.goto("/rs/catalog", wait_until="domcontentloaded")
+        assert response and response.ok, f"Каталог вернул HTTP {response.status if response else 'без ответа'}"
+        ready = self.page.locator(f'{CATALOG_SECTION}[aria-busy="false"]')
+        card = ready.locator(PRODUCT_CARD).first
+        error = ready.locator('[role="alert"]').first
+        card.or_(error).first.wait_for(state="visible", timeout=30_000)
+        assert not error.is_visible(), f"Ошибка загрузки каталога: {error.inner_text()}"
 
     def product_cards(self) -> Locator:
         return self.page.locator(PRODUCT_CARD)
@@ -565,16 +570,30 @@ class Storefront:
 
     def open_account_orders(self) -> None:
         self.page.goto("/rs/account", wait_until="domcontentloaded")
-        tab = self.page.locator(ACCOUNT_TAB_ORDERS)
-        if tab.count():
-            tab.first.click()
-        self.page.wait_for_timeout(1200)
+        tab = self.page.locator("nav.account-nav").locator(ACCOUNT_TAB_ORDERS).first
+        tab.wait_for(state="visible", timeout=15_000)
+        if tab.get_attribute("aria-pressed") != "true":
+            tab.click()
+        self.page.locator(ACCOUNT_ORDERS).wait_for(state="visible", timeout=15_000)
 
     # --- регистрация ---------------------------------------------------------------
     def goto_register(self) -> None:
         """Страница регистрации: адрес может остаться «старым» (rewrite), ждём саму форму."""
         self.page.goto("/rs/account/register", wait_until="domcontentloaded")
         self.page.locator(REGISTER_FIRST_NAME).first.wait_for(state="visible", timeout=30_000)
+        # SSR уже показывает поля до подключения обработчиков React. Проверяем
+        # отклик формы на пустом пароле и возвращаем исходный режим до ввода.
+        toggle = self.page.locator('button[aria-controls="register-password"]')
+        password = self.page.locator(REGISTER_PASSWORD)
+
+        def show_empty_password() -> bool:
+            if password.get_attribute("type") != "text":
+                toggle.click()
+            return password.get_attribute("type") == "text"
+
+        assert self.wait_until(show_empty_password, 10), "Форма регистрации не реагирует на переключатель пароля"
+        toggle.click()
+        self.page.locator(REGISTER_PASSWORD + '[type="password"]').wait_for(state="visible")
 
     def registration_title(self) -> str:
         return self.page.locator("h1").first.inner_text().strip()
@@ -966,4 +985,3 @@ REVIEW_VOTE_LOGIN_LINKS = REVIEW_ACTIONS + ' a[href*="login"], ' + REVIEW_ACTION
 REVIEW_SCORE = REVIEW_ACTIONS + " span[aria-live=polite]"
 REVIEW_EXPAND_TOGGLES = REVIEW_CARD + ' button[aria-controls^="review-body-"]'
 REVIEW_BODIES = REVIEW_CARD + " div[id^=review-body-]"
-

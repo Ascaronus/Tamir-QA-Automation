@@ -48,7 +48,7 @@ def test_repeat_order_fills_cart_from_account(
                "в списке есть заказ прогона и кнопка повторной покупки"):
         shop.open_orders_panel()
         card = shop.order_card(display_id)
-        assert card.count() >= 1, (
+        assert shop.wait_until(card.first.is_visible, timeout_s=15), (
             f"заказ {display_id} не найден в списке заказов кабинета "
             f"(всего строк: {shop.order_cards()})"
         )
