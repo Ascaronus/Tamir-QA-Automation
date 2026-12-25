@@ -42,12 +42,12 @@ pytestmark = pytest.mark.catalog
 EXPECTED_CHROME = {
     "sr": {
         "path": "/rs/catalog",
-        "h1": "Svi proizvodi",
+        "h1": "Muške kape, buffovi i balaklave",
         "filters": "Filteri",
     },
     "en": {
         "path": "/en/catalog",
-        "h1": "All products",
+        "h1": "Men’s hats, neck gaiters and balaclavas",
         "filters": "Filters",
     },
 }

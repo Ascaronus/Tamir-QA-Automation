@@ -91,8 +91,14 @@ def _open_widget_and_start(shop: Storefront) -> None:
         page.locator(CHAT_GUEST_EMAIL_INPUT).fill(_guest_email())
         start = page.locator(CHAT_START_BUTTON)
         assert start.get_attribute("type") == "submit"
-        start.click()
-        page.locator(CHAT_COMPOSE).wait_for(state="visible", timeout=15_000)
+        with page.expect_response("**/api/chat/session", timeout=15_000) as session:
+            start.click()
+        response = session.value
+        assert response.ok, f"Не удалось создать гостевой чат: HTTP {response.status}"
+        compose = page.locator(CHAT_COMPOSE)
+        alert = page.locator(CHAT_ALERT)
+        compose.or_(alert).first.wait_for(state="visible", timeout=15_000)
+        assert compose.is_visible(), f"Ошибка чата: {alert.first.inner_text()}"
 
 
 def _attach(shop: Storefront, path: str) -> None:
