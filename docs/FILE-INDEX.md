@@ -207,7 +207,7 @@ uv run pytest --collect-only -q tests/e2e/test_catalog_page.py
 | [test_order_telegram.py](../tests/unit/test_order_telegram.py#L14) | Неверный заказ, ожидание отправки и истечение срока | 7 | qa-smoke |
 | [test_publish_runs_index.py](../tests/unit/test_publish_runs_index.py#L26) | Обновление индекса отчётов во временном каталоге | 4 | qa-smoke |
 | [test_registration_pacer.py](../tests/unit/test_registration_pacer.py#L101) | Скользящее окно регистраций и ограничение ожидания | 25 | qa-smoke |
-| [test_registration_relay_pacer.py](../tests/unit/test_registration_relay_pacer.py#L86) | Бронирование до запроса, обработка ответа без паузы в браузере | 6 | Вне CI |
+| [test_registration_relay_pacer.py](../tests/unit/test_registration_relay_pacer.py#L88) | Бронирование до запроса, обработка ответа без паузы в браузере | 6 | qa-smoke |
 | [test_report_labels.py](../tests/unit/test_report_labels.py#L55) | Наличие меток Allure для тестов | 14 | qa-smoke |
 | [test_seo_parsing.py](../tests/unit/test_seo_parsing.py#L36) | Разбор директив индексации на примерах | 15 | qa-smoke |
 | [test_steps_bridge.py](../tests/unit/test_steps_bridge.py#L47) | Перенос записанных действий в текст кейса | 16 | qa-smoke |

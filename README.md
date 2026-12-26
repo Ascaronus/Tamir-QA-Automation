@@ -26,7 +26,7 @@ uv pip install -r requirements.txt
 uv run pytest tests/unit/ -ra
 ```
 
-Вы увидите итог pytest с количеством проверок и причинами пропусков. Чтобы воспроизвести выборку pull request, запустите `uv run pytest -m unit -ra`. В [срезе покрытия](docs/TEST-PLAN.md#что-выбирает-ci) показано, почему результаты двух команд различаются.
+Вы увидите итог pytest с количеством проверок и причинами пропусков. Чтобы воспроизвести выборку pull request, запустите `uv run pytest -m unit -ra`. В [срезе покрытия](docs/TEST-PLAN.md#что-выбирает-ci) показано, как сверить обе выборки.
 
 Для браузерных тестов дополнительно установите Chromium командой `uv run playwright install chromium`. Если хотите выполнять команды без `uv run`, активируйте окружение через `.\.venv\Scripts\Activate.ps1` в PowerShell или `source .venv/bin/activate` в Bash.
 
