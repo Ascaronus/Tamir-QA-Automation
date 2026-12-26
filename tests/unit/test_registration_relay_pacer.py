@@ -22,6 +22,8 @@ import qa.http
 from qa.config import QaConfig
 from tests.e2e import test_registration_ui as relay
 
+pytestmark = pytest.mark.unit
+
 
 class _FakeUpstreamResponse:
     """Кусочек ``requests.Response`` в том объёме, который читает ретранслятор."""
