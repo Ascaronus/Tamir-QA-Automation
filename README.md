@@ -1,5 +1,9 @@
 # TAMIR · Проверка интернет-магазина
 
+![Рабочее место QA с витриной TAMIR на ноутбуке и телефоне](docs/images/qa-workbench.webp)
+
+[С чего начать](docs/README.md) · [Архитектура проверок](docs/ARCHITECTURE.md) · [Карта файлов](docs/FILE-INDEX.md) · [Прогоны](https://github.com/Ascaronus/Tamir-QA-Automation/actions)
+
 Покупатель выбирает товар, оформляет заказ и находит его в личном кабинете. Здесь собраны ручные проверки и автотесты этого пути, а также проверки каталога, регистрации, чата и админки Medusa.
 
 **Тестируем только на стенде.** Сценарии покупки создают заказы, резервируют остатки и могут отправлять уведомления. Используйте тестовые данные и [разрешённые адреса](docs/ENVIRONMENTS.md#адреса-стенда).
@@ -19,8 +23,10 @@
 ```bash
 uv venv --python 3.12
 uv pip install -r requirements.txt
-uv run pytest -m unit -ra
+uv run pytest tests/unit/ -ra
 ```
+
+Вы увидите итог pytest с количеством проверок и причинами пропусков. Чтобы воспроизвести выборку pull request, запустите `uv run pytest -m unit -ra`. В [срезе покрытия](docs/TEST-PLAN.md#что-выбирает-ci) показано, почему результаты двух команд различаются.
 
 Для браузерных тестов дополнительно установите Chromium командой `uv run playwright install chromium`. Если хотите выполнять команды без `uv run`, активируйте окружение через `.\.venv\Scripts\Activate.ps1` в PowerShell или `source .venv/bin/activate` в Bash.
 
@@ -31,9 +37,11 @@ uv run pytest -m unit -ra
 3. Сначала посмотрите состав выборки, затем запустите нужную проверку.
 
 ```bash
-uv run pytest --collect-only -q -m checkout
+uv run pytest --collect-only -q -m smoke
 uv run pytest -m smoke -ra
 ```
+
+Первая команда перечисляет выбранные проверки, вторая обращается к стенду. Если первый запрос завершился ошибкой доступа, проверьте окружение до запуска покупки. Для API-оформления отдельно смотрите [сценарии заказа](tests/api/test_checkout_scenarios.py).
 
 | Цель | Команда из корня репозитория |
 | --- | --- |
