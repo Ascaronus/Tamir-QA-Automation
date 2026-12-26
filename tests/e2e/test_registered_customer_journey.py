@@ -21,11 +21,12 @@ import os
 import re
 
 import pytest
+from playwright.sync_api import expect
 
 from qa.config import load_config
 from qa.order_telegram import verify_delivery
 from qa.medusa_admin import MedusaAdminClient
-from qa.ui import ACCOUNT_ORDERS, CONFIRMED_RE, Storefront
+from qa.ui import CONFIRMED_RE, Storefront
 
 pytestmark = [pytest.mark.e2e, pytest.mark.checkout]
 
@@ -158,12 +159,10 @@ def test_registered_customer_places_order(
 
     with steps("Открыть заказы в личном кабинете", "созданный заказ есть в списке"):
         shop.open_account_orders()
-        orders_block = page.locator(ACCOUNT_ORDERS)
-        assert orders_block.count() > 0, "в личном кабинете нет блока заказов (div#account-orders)"
-        account_orders = orders_block.inner_text()
-        assert number in account_orders, (
-            f"заказ №{number} не найден в списке заказов аккаунта: {account_orders[:300]!r}"
-        )
+        expect(
+            shop.order_card(number),
+            f"Заказ №{number} не появился в списке заказов аккаунта",
+        ).to_be_visible(timeout=15_000)
 
     with steps("Сверить заказ с админкой", "совпадают ID и номер заказа"):
         # complete в витринном API не отдаёт metadata — данные заказа перечитываем из админки.
